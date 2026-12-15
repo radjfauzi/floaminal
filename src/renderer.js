@@ -276,6 +276,8 @@
       if (id) activate(id);
     }
     else if (!chat || picker.isOpen() || settings.isOpen()) { /* terminal keys are handled by xterm; the picker owns its keys */ }
+    else if (e.key === 'Escape' && chat.findOpen()) { e.preventDefault(); chat.closeFind(); }
+    else if (e.ctrlKey && !e.shiftKey && key === 'f') { e.preventDefault(); chat.openFind(); }
     else if (e.key === 'Escape' && chat.busy) { e.preventDefault(); chat.stop(); }
     else if (e.ctrlKey && key === 'n') { e.preventDefault(); chat.newChat(); }
     else if (e.ctrlKey && (key === '=' || key === '+')) { e.preventDefault(); ChatView.fontBigger(); }

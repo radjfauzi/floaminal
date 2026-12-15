@@ -338,10 +338,17 @@ kbd {
 .md pre::-webkit-scrollbar-thumb, .md table::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
 .md pre::-webkit-scrollbar-track, .md table::-webkit-scrollbar-track { background: transparent; }
 
-.copy-btn {
+.code-actions {
   position: absolute;
   top: 4px;
   right: 4px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity .12s;
+}
+.md pre:hover .code-actions, .code-actions:focus-within { opacity: 1; }
+.code-btn, .msg-copy, .find-bar button, .jump-latest {
   background: var(--surface-chip);
   border: 1px solid var(--border);
   color: var(--muted);
@@ -349,11 +356,70 @@ kbd {
   font: 11px var(--font-ui);
   padding: 1px 7px;
   cursor: pointer;
+}
+.code-btn:hover, .msg-copy:hover, .find-bar button:hover { color: var(--fg); }
+.code-btn.on { color: var(--fg); border-color: var(--border-focus); }
+.md pre.wrap { overflow-x: hidden; }
+.md pre.wrap code { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Message actions (copy) show on hover or keyboard focus */
+.msg { position: relative; }
+.msg-copy {
+  position: absolute;
+  top: -8px;
+  right: 0;
   opacity: 0;
   transition: opacity .12s;
 }
-.md pre:hover .copy-btn, .copy-btn:focus { opacity: 1; }
-.copy-btn:hover { color: var(--fg); }
+.msg:hover .msg-copy, .msg-copy:focus-visible { opacity: 1; }
+
+/* Find in chat: bar at the top of the transcript, matches via CSS highlights */
+.find-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  background: var(--surface-input);
+  border-bottom: 1px solid var(--border-faint);
+  font-size: 11px;
+}
+.find-bar[hidden] { display: none; }
+.find-bar input {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface-code);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--fg);
+  font: inherit;
+  padding: 2px 6px;
+}
+.find-bar input:focus { outline: 1px solid var(--border-focus); }
+.find-count { color: var(--muted); white-space: nowrap; min-width: 4.5em; text-align: right; }
+::highlight(find-match) { background: #6b5a1f; color: #fff; }
+::highlight(find-current) { background: var(--accent); color: var(--on-accent); }
+
+/* Jump to latest */
+.chat { position: relative; }
+.jump-latest {
+  position: absolute;
+  right: 16px;
+  bottom: 74px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  color: var(--fg);
+  background: var(--surface-button);
+  box-shadow: 0 2px 8px rgba(0,0,0,.5);
+}
+.jump-latest[hidden] { display: none; }
+.jump-latest:hover { background: var(--hover-control); }
+.jump-latest .new-mark { color: var(--on-accent); background: var(--accent); border-radius: 8px; padding: 0 6px; font-weight: 600; }
+.jump-latest .new-mark[hidden] { display: none; }
 
 /* Tool groups: one row per run of tool calls, one nested line per tool */
 .tool-group {

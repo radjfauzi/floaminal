@@ -5,6 +5,7 @@
 // This file only wires the three parts together and routes events to them:
 //   ChatTranscript  (chat-transcript.js)  the scrolling messages and cards
 //   ChatComposer    (chat-composer.js)    the message box, "/" menu and its keys
+//   ChatNav         (chat-nav.js)         find in chat, jump to latest
 //   ChatControls    (chat-controls.js)    model, effort, mode, session dot
 // Exposed as window.ChatView.
 
@@ -35,6 +36,7 @@
         tabId: tab.id,
         answered: () => this.composer.focus(),
       });
+      this.nav = new ChatNav(this.el, ref.messages, this.transcript);
       this.composer = new ChatComposer(ref, {
         submit: (text) => this.send(text),
         stop: () => this.stop(),
@@ -113,6 +115,10 @@
         this.transcript.addNote(`${this.tab.fullLabel} exited (code ${code}). Your next message continues the conversation.${tail}`, 'error');
       }
     }
+
+    openFind() { this.nav.openFind(); }
+    findOpen() { return this.nav.isFindOpen(); }
+    closeFind() { this.nav.closeFind(); }
 
     // ---- user actions ---------------------------------------------------------------
     send(text) {

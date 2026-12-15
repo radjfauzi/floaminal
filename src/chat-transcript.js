@@ -145,16 +145,32 @@
         return;
       }
       block.el.innerHTML = DOMPurify.sanitize(marked.parse(block.text));
-      block.el.querySelectorAll('pre').forEach((pre) => {
-        const btn = el('button', 'copy-btn', 'Copy');
+      // Streaming re-renders replace the <pre>s, so the wrap choice is kept by
+      // block position, per message only.
+      if (!block.wrap) block.wrap = new Set();
+      block.el.querySelectorAll('pre').forEach((pre, i) => {
+        const bar = el('div', 'code-actions');
+        const wrap = el('button', 'code-btn', 'Wrap lines');
+        wrap.type = 'button';
+        wrap.setAttribute('aria-pressed', 'false');
+        const setWrap = (on) => {
+          pre.classList.toggle('wrap', on);
+          wrap.classList.toggle('on', on);
+          wrap.setAttribute('aria-pressed', String(on));
+          if (on) block.wrap.add(i); else block.wrap.delete(i);
+        };
+        wrap.addEventListener('click', () => setWrap(!pre.classList.contains('wrap')));
+        const btn = el('button', 'code-btn', 'Copy code');
         btn.type = 'button';
         btn.addEventListener('click', () => {
           const code = pre.querySelector('code');
           window.api.copy(code ? code.innerText : pre.innerText);
           btn.textContent = 'Copied';
-          setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
+          setTimeout(() => { btn.textContent = 'Copy code'; }, 1200);
         });
-        pre.appendChild(btn);
+        bar.append(wrap, btn);
+        pre.appendChild(bar);
+        if (block.wrap.has(i)) setWrap(true);
       });
     }
 
@@ -176,7 +192,21 @@
       this.closeGroup();
       const row = el('div', 'msg user');
       row.appendChild(el('div', 'bubble', text));
+      row.appendChild(this.copyAction(() => text));
       this.append(row);
+    }
+
+    // Hover action on a message; copies the markdown source, not the rendered text.
+    copyAction(source) {
+      const btn = el('button', 'msg-copy', 'Copy');
+      btn.type = 'button';
+      btn.title = 'Copy message';
+      btn.addEventListener('click', () => {
+        window.api.copy(source());
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
+      });
+      return btn;
     }
 
     addNote(text, kind = '') { this.append(el('div', 'note ' + kind, text)); }
@@ -188,8 +218,9 @@
         const row = el('div', 'msg assistant');
         const body = el('div', 'md');
         row.appendChild(body);
-        this.append(row);
         b = { el: body, text: '', plain: !!ev.plain };
+        row.appendChild(this.copyAction(() => b.text));
+        this.append(row);
         this.textBlocks.set(ev.key, b);
       }
       if (ev.delta != null) b.text += ev.delta; else b.text = ev.text || '';
