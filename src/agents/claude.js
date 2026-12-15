@@ -200,7 +200,15 @@ function readHistory(file) {
     if (!line.trim()) continue;
     let j;
     try { j = JSON.parse(line); } catch { continue; }
-    if (j.isSidechain || j.isMeta || !j.message) continue;
+    if (j.isSidechain || j.isMeta) continue;
+    // Mid-turn steered messages absorbed during a tool loop are recorded as
+    // attachment/queued_command instead of a user line.
+    if (j.type === 'attachment' && j.attachment && j.attachment.type === 'queued_command' && j.attachment.prompt) {
+      const t = cleanUserText(String(j.attachment.prompt));
+      if (t && !t.startsWith('<')) events.push({ type: 'user', text: t });
+      continue;
+    }
+    if (!j.message) continue;
     const c = j.message.content;
     if (j.type === 'user') {
       if (typeof c === 'string') {
@@ -323,6 +331,9 @@ class ClaudeChat {
     this.emit = opts.onEvent;
     this.proc = null;
     this.buf = '';
+    this.inflight = false;          // a user message is written and its turn has not ended
+    this.stacked = false;           // a second one was written meanwhile
+    this.heldEnd = null;
     this.pending = new Map();      // our control request id -> { resolve, reject }
     this.permissions = new Map();  // their request id -> can_use_tool request
     this.streamed = new Set();     // message ids whose text arrived as deltas
@@ -365,7 +376,14 @@ class ClaudeChat {
 
     // claude.exe (native installer) spawns directly; an npm install is a
     // claude.cmd shim, which Windows only runs through a shell.
-    const proc = spawn(command, args, { cwd, env, windowsHide: true, shell });
+    // CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS is stripped from shared shellEnv()
+    // for terminals, so headless chat opts back in to receive idle notifications.
+    const proc = spawn(command, args, {
+      cwd,
+      env: { ...env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' },
+      windowsHide: true,
+      shell,
+    });
     this.proc = proc;
     proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', (chunk) => this.read(chunk));
@@ -375,6 +393,7 @@ class ClaudeChat {
     const finish = (code, error) => {
       if (this.proc !== proc) return;
       this.proc = null;
+      clearTimeout(this.idleTimer);
       this.rejectPending('Claude Code exited');
       this.opts.onExit({ code, error, stderr: stderr.trim() });
     };
@@ -452,10 +471,14 @@ class ClaudeChat {
           if (Array.isArray(msg.terminal_slash_commands)) this.emit({ type: 'term_only', names: msg.terminal_slash_commands });
         } else if (msg.subtype === 'status' && msg.status === 'compacting') {
           this.emit({ type: 'status', text: 'Compacting conversation…' });
+        } else if (msg.subtype === 'session_state_changed') {
+          if (msg.state === 'idle') this.flushTurnEnd();
+          else this.cancelHeldEnd();
         }
         break;
 
       case 'stream_event': {
+        this.cancelHeldEnd();
         const ev = msg.event || {};
         if (ev.type === 'message_start') this.currentMessage = ev.message && ev.message.id;
         else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') {
@@ -474,6 +497,7 @@ class ClaudeChat {
       }
 
       case 'assistant': {
+        this.cancelHeldEnd();
         const m = msg.message || {};
         if (m.usage && m.model !== '<synthetic>') this.lastRequest = { used: usedTokens(m.usage), model: m.model };
         (m.content || []).forEach((block, i) => {
@@ -491,6 +515,7 @@ class ClaudeChat {
       }
 
       case 'user': {
+        this.cancelHeldEnd();
         const content = msg.message && msg.message.content;
         if (Array.isArray(content)) {
           content.forEach((b) => {
@@ -504,6 +529,7 @@ class ClaudeChat {
       }
 
       case 'control_request':
+        this.cancelHeldEnd();
         if (msg.request && msg.request.subtype === 'can_use_tool') this.permission(msg);
         break;
 
@@ -515,7 +541,7 @@ class ClaudeChat {
         if (this.lastRequest && contextWindows.get(this.lastRequest.model)) {
           this.emit({ type: 'usage', used: this.lastRequest.used, size: contextWindows.get(this.lastRequest.model) });
         }
-        this.emit({ type: 'turn_end', error: msg.is_error ? (msg.result || `Error: ${msg.subtype}`) : null });
+        this.endTurn(msg.is_error ? (msg.result || `Error: ${msg.subtype}`) : null);
         break;
 
       default:
@@ -600,7 +626,36 @@ class ClaudeChat {
     this.pending.clear();
   }
 
+  // A message written while a turn runs is either folded into that turn (one
+  // `result`) or run as a follow-up turn (two `result`s), depending on timing.
+  // The reply is not known in advance, so with several messages in flight
+  // turn_end waits for the CLI's `session_state_changed: idle`.
+  endTurn(error) {
+    if (!this.stacked) { this.inflight = false; this.emit({ type: 'turn_end', error }); return; }
+    this.heldEnd = { error };
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => this.flushTurnEnd(), 4000); // idle never came: do not stay busy forever
+  }
+
+  cancelHeldEnd() {
+    if (!this.heldEnd) return;
+    clearTimeout(this.idleTimer);
+    this.heldEnd = null;
+  }
+
+  flushTurnEnd() {
+    clearTimeout(this.idleTimer);
+    const end = this.heldEnd;
+    if (!end) return;
+    this.heldEnd = null;
+    this.stacked = false;
+    this.inflight = false;
+    this.emit({ type: 'turn_end', error: end.error });
+  }
+
   send(text) {
+    if (this.inflight) { this.stacked = true; this.cancelHeldEnd(); } // a result held for idle is no longer the last one
+    this.inflight = true;
     return this.write({ type: 'user', message: { role: 'user', content: text } });
   }
 
@@ -617,6 +672,8 @@ class ClaudeChat {
     const p = this.proc;
     if (!p) return;
     this.proc = null;
+    clearTimeout(this.idleTimer);
+    this.heldEnd = null;
     this.rejectPending('Session stopped');
     try { p.stdin.end(); } catch { /* ignore */ }
     try { p.kill(); } catch { /* ignore */ }

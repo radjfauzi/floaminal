@@ -10,8 +10,9 @@
 
   class ChatComposer {
     // refs: { composer, prompt, send, slash }
-    // host: { submit(text), stop(), cycleMode() }
-    //   submit() runs for Enter / the send button and decides what to do with the text
+    // host: { submit(text, { steer }), stop(), cycleMode() }
+    //   submit() runs for Enter / the send button and decides what to do with the text;
+    //   steer is true for Ctrl+Enter
     constructor(refs, host) {
       this.ref = refs;
       this.host = host;
@@ -160,7 +161,7 @@
           this.host.cycleMode();
         } else if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
-          this.host.submit(this.text());
+          this.host.submit(this.text(), { steer: e.ctrlKey });
         }
       });
     }

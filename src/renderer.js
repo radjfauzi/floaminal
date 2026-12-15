@@ -201,6 +201,7 @@
     const i = order.indexOf(id);
     window.api.closeTab(id);
     unmount(entry);
+    ChatQueue.forget(id);
     entry.btn.remove();
     entries.delete(id);
     order.splice(i, 1);
@@ -321,6 +322,7 @@
     const chat = cur && cur.view instanceof ChatView ? cur.view : null;
     if (e.key === 'F1') { e.preventDefault(); toggleHelp(); }
     else if (e.key === 'Escape' && !help.hidden) { e.preventDefault(); toggleHelp(false); }
+    else if (e.key === 'Escape' && !tabMenu.hidden) { e.preventDefault(); hideTabMenu(); }
     else if (e.ctrlKey && e.key === '`') { e.preventDefault(); toggleView(); }
     else if (e.ctrlKey && e.shiftKey && e.key === 'ArrowUp') { e.preventDefault(); window.api.opacity(0.05); }
     else if (e.ctrlKey && e.shiftKey && e.key === 'ArrowDown') { e.preventDefault(); window.api.opacity(-0.05); }
@@ -334,6 +336,8 @@
     }
     else if (!chat || picker.isOpen() || settings.isOpen()) { /* terminal keys are handled by xterm; the picker owns its keys */ }
     else if (e.key === 'Escape' && chat.findOpen()) { e.preventDefault(); chat.closeFind(); }
+    else if (e.key === 'Escape' && chat.menuOpen()) { e.preventDefault(); chat.closeMenu(); }
+    else if (e.key === 'Escape' && chat.cardFocused()) { e.preventDefault(); chat.focusPrompt(); }
     else if (e.ctrlKey && !e.shiftKey && key === 'f') { e.preventDefault(); chat.openFind(); }
     else if (e.key === 'Escape' && chat.busy) { e.preventDefault(); chat.stop(); }
     else if (e.ctrlKey && key === 'n') { e.preventDefault(); newConversation(activeId); }
