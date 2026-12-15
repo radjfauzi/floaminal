@@ -151,11 +151,25 @@ function toolSummary(name, input = {}) {
   }
 }
 
+// Generic tool kind (see src/agents/index.js) from Claude's tool name.
+const TOOL_KINDS = {
+  Read: 'read',
+  Grep: 'search', Glob: 'search',
+  Edit: 'edit', MultiEdit: 'edit', Write: 'edit', NotebookEdit: 'edit',
+  Bash: 'exec', PowerShell: 'exec',
+  WebFetch: 'web', WebSearch: 'web',
+  Task: 'subagent', Agent: 'subagent',
+  TodoWrite: 'todo',
+  AskUserQuestion: 'question',
+};
+const toolKind = (name) => TOOL_KINDS[name] || 'other';
+
 function toolEvent(block) {
   return {
     type: 'tool',
     id: block.id,
     name: block.name,
+    kind: toolKind(block.name),
     summary: String(toolSummary(block.name, block.input) || '').split('\n')[0],
     input: block.input || {},
   };
