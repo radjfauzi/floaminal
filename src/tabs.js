@@ -33,6 +33,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
   const runtimes = new Map(); // tab id -> { pty, chat, termStartedAt, detectSince }
   let tabs = [];
   let active = null;
+  const history = createHistory({ getConfig: () => getConfig(), env: () => shellEnv() });
 
   const config = () => getConfig();
   const rt = (id) => {
@@ -59,8 +60,8 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     try {
       const data = {
         active,
-        tabs: tabs.map(({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd, fork, rewind }) =>
-          ({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd, fork, rewind })),
+        tabs: tabs.map(({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd, fork, rewind, forked }) =>
+          ({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd, fork, rewind, forked })),
       };
       fs.writeFileSync(TABS_PATH, JSON.stringify(data, null, 2));
     } catch (err) {
@@ -106,6 +107,8 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       sessionTitle: isSessionId(spec.sessionId) && typeof spec.sessionTitle === 'string' ? spec.sessionTitle.slice(0, 200) : undefined,
       mode: null,
       cwd,
+      // A tab made by Fork: its label carries a marker.
+      forked: spec.forked === true ? true : undefined,
       // Claude fork not yet written to disk: { from, at } (see agents/claude.js).
       fork: spec.fork && isSessionId(spec.fork.from) && isSessionId(spec.fork.at) ? { from: spec.fork.from, at: spec.fork.at } : undefined,
       // Claude rewind not yet written by a turn: { at, leaf } (see agents/claude.js).
@@ -116,7 +119,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
   function publicTab(t) {
     const agent = t.kind === 'agent' ? agents.get(t.agent) : null;
     const dir = cwdOf(t);
-    const name = agent ? agent.shortLabel : t.profile;
+    const name = (agent ? agent.shortLabel : t.profile) + (t.forked ? ' · fork' : '');
     const entry = agent ? CATALOG.find((c) => c.id === t.agent) : null;
     return {
       ...t,
@@ -238,7 +241,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       const agent = agents.get(t.agent);
       if (agent.detectSession) {
         const id = agent.detectSession(cwdOf(t), t.sessionId, r.termStartedAt);
-        if (id && id !== t.sessionId) { t.sessionId = id; t.fork = undefined; t.rewind = undefined; changed(t); }
+        if (id && id !== t.sessionId) { t.sessionId = id; t.forked = undefined; t.fork = undefined; t.rewind = undefined; changed(t); }
       } else {
         r.detectSince = r.termStartedAt;
       }
@@ -266,7 +269,9 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       inlineImages: config().inlineImages !== false,
       onEvent: (ev) => {
         if (r.chat !== session) return;
-        if (ev.type === 'session' && ev.id && ev.id !== t.sessionId) { t.sessionId = ev.id; t.fork = undefined; t.rewind = undefined; changed(t); }
+        if (ev.type === 'session' && ev.id && ev.id !== t.sessionId) { t.sessionId = ev.id; t.fork = undefined; t.rewind = undefined; changed(t); history.invalidate(t.agent, cwdOf(t)); }
+        // A conversation created here shows in the picker's Recent without waiting for the cache.
+        if (ev.type === 'turn_end') history.invalidate(t.agent, cwdOf(t));
         // The first turn after a rewind wrote its branch: the rewind is history now.
         if (ev.type === 'turn_end' && t.rewind && !prefs.agent.rewindPending({ cwd: cwdOf(t), sessionId: t.sessionId, rewind: t.rewind })) { t.rewind = undefined; save(); }
         if (ev.type === 'mode' || (ev.type === 'meta' && ev.mode)) t.mode = ev.mode;
@@ -356,6 +361,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     stopTab(t);
     t.sessionId = agents.get(t.agent).newSessionId();
     t.sessionTitle = null;
+    t.forked = undefined;
     t.fork = undefined;
     t.rewind = undefined;
     t.mode = null;
@@ -374,7 +380,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     const r = rt(t.id);
     const out = await agent.fork({ cwd: cwdOf(t), sessionId: t.sessionId, fork: t.fork, rewind: t.rewind, chat: r.chat, index: Number(req && req.index), text: String((req && req.text) || '') });
     const nt = addTab({
-      agent: t.agent, view: 'chat', cwd: t.cwd, sessionId: out.sessionId, fork: out.fork,
+      agent: t.agent, view: 'chat', cwd: t.cwd, sessionId: out.sessionId, fork: out.fork, forked: true,
       sessionTitle: t.sessionTitle ? (t.sessionTitle.startsWith('Fork: ') ? t.sessionTitle : `Fork: ${t.sessionTitle}`) : undefined,
     });
     return publicTab(nt);
@@ -413,7 +419,6 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
   ipcMain.handle('picker:cached', () => pickerData());
   ipcMain.handle('picker:refresh', async () => { await catalog.refresh(); return pickerData(); });
   // Recent conversations of a folder; the picker asks once per agent.
-  const history = createHistory({ getConfig: config, env: shellEnv });
   ipcMain.handle('history:list', (_e, { agent, folder }) => history.list(agent, folder));
   ipcMain.handle('tab:new', async (_e, spec) => {
     // A conversation another tab already holds is never opened twice (one process per session).

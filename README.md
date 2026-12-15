@@ -115,7 +115,7 @@ Jendela selalu muncul vertikal di kanan bawah layar (di atas taskbar). Tombol `�
 
 ## Konfigurasi
 
-File: `%APPDATA%\Floaminal\config.json` (bisa dibuka dari menu tray → *Open config file*). Restart aplikasi setelah mengubah. Command, model, effort, mode tiap agent dan `terminalProfiles` lebih mudah diatur lewat panel **Agent settings…** (footer pemilih tab baru atau tray; `Ctrl+Enter` menyimpan, `Esc` menutup); perubahannya langsung berlaku untuk tab dan percakapan baru, tanpa restart (chat yang sedang berjalan tetap memakai nilai lamanya). Command yang tidak ditemukan di PATH ditandai tetapi tetap bisa disimpan.
+File: `%APPDATA%\Floaminal\config.json` (bisa dibuka dari menu tray → *Open config file*). Restart aplikasi setelah mengubah. Command, model, effort, mode tiap agent dan `terminalProfiles` lebih mudah diatur lewat panel **Agent settings…** (footer pemilih tab baru atau tray; `Ctrl+Enter` menyimpan, `Esc` menutup; setelah tersimpan tanpa peringatan panel menutup sendiri); perubahannya langsung berlaku untuk tab dan percakapan baru, tanpa restart (chat yang sedang berjalan tetap memakai nilai lamanya). Command yang tidak ditemukan di PATH ditandai tetapi tetap bisa disimpan (panel tetap terbuka dengan peringatannya).
 
 - `shortcut` — shortcut global (format Electron accelerator)
 - `hideFromCapture` — sembunyikan dari share screen (bisa di-toggle dari title bar / tray)

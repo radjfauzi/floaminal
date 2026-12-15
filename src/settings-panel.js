@@ -242,15 +242,15 @@ const SettingsPanel = (() => {
       data = r.snapshot;
       // Only commands the user set: an agent that is simply not installed is not an error.
       const missing = data.agents.filter((a) => a.command && !a.resolved);
+      // Saved without a warning: nothing left to read, close (onClose returns focus to the app).
+      if (!missing.length) { close(); return; }
       // Rebuild from what was saved, so the statuses reflect the new detection.
       const scrollTop = root.querySelector('.st-scroll').scrollTop;
       const focusIdx = [...root.querySelectorAll('input')].indexOf(document.activeElement);
       build();
       root.querySelector('.st-scroll').scrollTop = scrollTop;
       if (focusIdx >= 0) root.querySelectorAll('input')[focusIdx].focus();
-      say(missing.length
-        ? `Saved. Not found on PATH: ${missing.map((a) => a.label).join(', ')}.`
-        : 'Saved. New tabs and conversations use these settings.', missing.length > 0);
+      say(`Saved. Not found on PATH: ${missing.map((a) => a.label).join(', ')}.`, true);
     }
 
     // ---- open / close -----------------------------------------------------

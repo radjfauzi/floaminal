@@ -45,7 +45,12 @@ function createHistory({ getConfig, env }) {
     return promise;
   }
 
-  return { list };
+  // A conversation was created or written in this folder: the next list() asks again.
+  function invalidate(agentId, folder) {
+    if (typeof folder === 'string' && folder) cache.delete(keyOf(agentId, folder));
+  }
+
+  return { list, invalidate };
 }
 
 module.exports = { createHistory };
