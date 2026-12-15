@@ -9,11 +9,18 @@
 (() => {
   const { el } = window.ChatDom;
 
+  const blobBase64 = (blob) => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).slice(String(r.result).indexOf(',') + 1));
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(blob);
+  });
+
   class ChatComposer {
     // refs: { composer, prompt, send, slash, attach, chips, 'chip-view' }
-    // host: { submit(text, { steer }), stop(), cycleMode(), tabId, dir() }
+    // host: { submit(text, { steer, images }), stop(), note(text, kind), cycleMode(), tabId, dir() }
     //   submit() runs for Enter / the send button and decides what to do with the text;
-    //   steer is true for Ctrl+Enter; text has paste chips expanded and files appended
+    //   steer is true for Ctrl+Enter; images is [{ mediaType, data }] from the image chips; text has paste chips expanded and files appended
     constructor(refs, host) {
       this.ref = refs;
       this.host = host;
@@ -40,6 +47,8 @@
       const files = this.chips.attachments();
       return body && files ? `${body}\n\n${files}` : body || files;
     }
+
+    images() { return this.chips.images(); }
 
     clear() {
       this.ref.prompt.value = '';
@@ -285,6 +294,12 @@
     // Long text becomes a chip instead of filling the box. Short text, and
     // anything that is not text, pastes as usual.
     onPaste(e) {
+      const pics = e.clipboardData ? Array.from(e.clipboardData.files || []).filter((f) => f.type.startsWith('image/')) : [];
+      if (pics.length) {
+        e.preventDefault();
+        pics.forEach((f) => this.addImage(f));
+        return;
+      }
       const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
       const lines = text.split(/\r\n|\r|\n/).length;
       if (!text || (lines <= 30 && text.length <= 2000)) return;
@@ -294,6 +309,35 @@
       // The space keeps two pastes in a row from running together.
       p.setRangeText(`${token} `, p.selectionStart, p.selectionEnd, 'end');
       p.dispatchEvent(new Event('input'));
+    }
+
+    // A pasted picture becomes an "Image #n" chip. Formats the agents take are
+    // kept as they are; others, and very large ones, are re-drawn as PNG / JPEG
+    // no wider than 2000 px (the API rejects images over 5 MB).
+    async addImage(file) {
+      try {
+        let type = file.type;
+        let data = await blobBase64(file);
+        const inline = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(type);
+        if (!inline || file.size > 3.5 * 1024 * 1024) {
+          const bmp = await createImageBitmap(file);
+          const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(bmp.width * k));
+          c.height = Math.max(1, Math.round(bmp.height * k));
+          c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+          type = inline && file.size > 3.5 * 1024 * 1024 && type !== 'image/png' ? 'image/jpeg' : 'image/png';
+          data = await blobBase64(await new Promise((res) => c.toBlob(res, type, 0.9)));
+          if (data.length > 6.5e6 && type === 'image/png') {
+            type = 'image/jpeg';
+            data = await blobBase64(await new Promise((res) => c.toBlob(res, type, 0.85)));
+          }
+        }
+        this.chips.addImage(type, data);
+        this.autosize();
+      } catch {
+        this.host.note && this.host.note('Could not read the pasted image.', 'error');
+      }
     }
 
     // Files dropped anywhere on the chat become chips; dropped text still goes to the box.
@@ -320,7 +364,7 @@
       const r = this.ref;
       r.composer.addEventListener('submit', (e) => {
         e.preventDefault();
-        if (this.busy) this.host.stop(); else this.host.submit(this.text());
+        if (this.busy) this.host.stop(); else this.host.submit(this.text(), { images: this.images() });
       });
       r.prompt.addEventListener('input', () => {
         this.chips.syncTokens(r.prompt.value);
@@ -346,7 +390,7 @@
           this.host.cycleMode();
         } else if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
-          this.host.submit(this.text(), { steer: e.ctrlKey });
+          this.host.submit(this.text(), { steer: e.ctrlKey, images: this.images() });
         }
       });
     }

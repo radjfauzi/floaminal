@@ -76,7 +76,7 @@
 
       // Event type -> block drawing. Add new block types here.
       this.renderers = {
-        user: (ev) => this.addUser(ev.text),
+        user: (ev) => this.addUser(ev.text, ev.images),
         text: (ev) => this.text(ev),
         reasoning: (ev) => this.reasoning(ev),
         tool: (ev) => this.tool(ev),
@@ -196,11 +196,24 @@
       });
     }
 
-    addUser(text) {
+    addUser(text, images = []) {
       this.closeGroup();
       this.closeReasoning();
       const row = el('div', 'msg user');
-      row.appendChild(el('div', 'bubble', text));
+      const bubble = el('div', 'bubble');
+      if (images && images.length) {
+        const pics = el('div', 'bubble-images');
+        images.forEach((im, i) => {
+          const img = el('img', 'bubble-image');
+          img.src = `data:${im.mediaType};base64,${im.data}`;
+          img.alt = `Image #${i + 1}`;
+          img.title = img.alt;
+          pics.appendChild(img);
+        });
+        bubble.appendChild(pics);
+      }
+      if (text) bubble.appendChild(el('div', 'bubble-text', text));
+      row.appendChild(bubble);
       row.appendChild(this.copyAction(() => text));
       this.append(row);
     }

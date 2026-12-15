@@ -35,8 +35,8 @@
     // Called when the chat is torn down (view switch) so the items survive it.
     park() { if (this.items.length) parked.set(this.tabId, this.items); }
 
-    add(text) {
-      this.items.push({ id: this.nextId++, text });
+    add(text, images = []) {
+      this.items.push({ id: this.nextId++, text, images });
       this.render();
     }
 
@@ -79,7 +79,8 @@
       const item = this.items.find((i) => i.id === id);
       if (!item) return;
       if (t) item.text = t;
-      else this.items = this.items.filter((i) => i !== item);
+      else if (!(item.images && item.images.length)) this.items = this.items.filter((i) => i !== item);
+      else item.text = '';
     }
 
     sendNext() {
@@ -89,7 +90,7 @@
       this.editing = null;
       this.render();
       if (!item) return false;
-      this.host.sendNext(item.text);
+      this.host.sendNext(item.text, item.images || []);
       return true;
     }
 
@@ -143,7 +144,7 @@
           this.editing = null;
           const t = input.value.trim();
           if (save && t) item.text = t;
-          else if (save) this.items = this.items.filter((i) => i !== item);
+          else if (save && !(item.images && item.images.length)) this.items = this.items.filter((i) => i !== item);
           this.render();
         };
         input.addEventListener('keydown', (e) => {
@@ -154,7 +155,9 @@
         input.addEventListener('blur', () => done(true));
         row.appendChild(input);
       } else {
-        const text = el('span', 'queue-text', item.text);
+        const n = item.images ? item.images.length : 0;
+        const tag = n ? `[${n === 1 ? 'Image' : `${n} images`}] ` : '';
+        const text = el('span', 'queue-text', tag + item.text);
         text.title = 'Click to edit';
         text.addEventListener('mousedown', (e) => e.preventDefault());
         text.addEventListener('click', () => { this.commitEdit(); this.editing = item.id; this.render(); });

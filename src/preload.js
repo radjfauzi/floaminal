@@ -44,7 +44,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // chat (per tab)
   chatStart: (tabId) => ipcRenderer.send('chat:start', tabId),
-  chatSend: (tabId, text) => ipcRenderer.send('chat:send', { tabId, text }),
+  chatSend: (tabId, text, images) => ipcRenderer.send('chat:send', { tabId, text, images }),
   chatInterrupt: (tabId) => ipcRenderer.send('chat:interrupt', tabId),
   chatPermission: (tabId, requestId, optionId) => ipcRenderer.send('chat:permission', { tabId, requestId, optionId }),
   chatAnswer: (tabId, requestId, answers) => ipcRenderer.send('chat:answer', { tabId, requestId, answers }),

@@ -398,7 +398,7 @@ class AntigravityChat {
       const prompt = imgs.map((i) => ({ type: 'image', data: i.data, mimeType: i.mediaType || 'image/png' }));
       if (text) prompt.push({ type: 'text', text });
       return this.request('session/prompt', { sessionId: this.sessionId, prompt }).catch((err) => {
-        if (this.proc && /image|content|unsupported|invalid/i.test(err.message || '')) {
+        if (this.proc && /image|unsupported/i.test(err.message || '')) {
           this.supportsImage = false;
           return sendWithFallback(imgs);
         }

@@ -4,10 +4,12 @@
 // drag-drop, and long pasted text. A chip is {id, kind, n, label, title, ...};
 // each kind says how it ends up in the message:
 //   file   appended to the message as an @path line (the agent reads the file)
+//   image  a pasted picture, sent with the message as image data (images());
+//          the chip shows a thumbnail
 //   paste  a token "[Pasted text #n (N lines)]" sits in the textarea where the
 //          text was pasted and is replaced by the text itself on send
-// A new kind (an "Image #n" chip) adds a case to expand() / attachments() and a
-// call to add(); the row, numbering and removal are shared.
+// A new kind adds a case to expand() / attachments() and a call to add(); the
+// row, numbering and removal are shared.
 // Exposed as window.ChatChips.
 
 (() => {
@@ -63,6 +65,18 @@
       this.items.push({ id: ++this.seq, kind: 'paste', n, text, token: `[${label}]`, label, title: 'Click to view' });
       this.render();
       return `[${label}]`;
+    }
+
+    // data: base64 without the "data:" prefix.
+    addImage(mediaType, data) {
+      const n = this.next('image');
+      const label = `Image #${n}`;
+      this.items.push({ id: ++this.seq, kind: 'image', n, mediaType, data, label, title: label, thumb: `data:${mediaType};base64,${data}` });
+      this.render();
+    }
+
+    images() {
+      return this.items.filter((i) => i.kind === 'image').map((i) => ({ mediaType: i.mediaType, data: i.data }));
     }
 
     remove(id) {
@@ -121,6 +135,12 @@
         const main = el('button', 'chip-main', it.label);
         main.type = 'button';
         main.title = it.title;
+        if (it.kind === 'image') {
+          const img = el('img', 'chip-thumb');
+          img.src = it.thumb;
+          img.alt = '';
+          main.prepend(img);
+        }
         if (it.kind === 'paste') {
           main.setAttribute('aria-expanded', String(this.viewing === it.id));
           main.addEventListener('click', () => this.toggleView(it.id));

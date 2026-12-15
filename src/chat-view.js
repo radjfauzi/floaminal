@@ -48,13 +48,14 @@
       this.nav = new ChatNav(this.el, ref.messages, this.transcript);
       this.composer = new ChatComposer(ref, {
         submit: (text, opts) => this.submit(text, opts),
+        note: (text, kind) => this.transcript.addNote(text, kind),
         stop: () => this.stop(),
         cycleMode: () => this.controls.cycleMode(),
         tabId: tab.id,
         dir: () => this.tab.dir || cfg.cwd,
       });
       this.queue = new ChatQueue(ref.queue, tab.id, {
-        sendNext: (text) => this.send(text, { fromQueue: true }),
+        sendNext: (text, images) => this.send(text, { fromQueue: true, images }),
         restoreFocus: () => this.composer.focus(),
       });
       this.controls = new ChatControls(ref, {
@@ -159,26 +160,26 @@
 
     // What Enter / Ctrl+Enter / the send button mean: send when idle, otherwise
     // queue (or steer).
-    submit(text, { steer = false } = {}) {
+    submit(text, { steer = false, images = [] } = {}) {
       const allow = this.transcript.pendingPrimary();
-      if (!text && allow) { allow.click(); return; }
-      if (!text) return;
-      if (!this.busy) { this.send(text); return; }
-      if (steer && this.canSteer() && !this.stopping) { this.send(text, { steer: true }); return; }
-      this.queue.add(text);
+      if (!text && !images.length && allow) { allow.click(); return; }
+      if (!text && !images.length) return;
+      if (!this.busy) { this.send(text, { images }); return; }
+      if (steer && this.canSteer() && !this.stopping) { this.send(text, { steer: true, images }); return; }
+      this.queue.add(text, images);
       this.composer.clear();
     }
 
-    send(text, { steer = false, fromQueue = false } = {}) {
-      if (!text || (this.busy && !steer)) return;
+    send(text, { steer = false, fromQueue = false, images = [] } = {}) {
+      if ((!text && !images.length) || (this.busy && !steer)) return;
       if (!fromQueue) this.queue.released();
-      this.transcript.addUser(text);
+      this.transcript.addUser(text, images);
       this.transcript.scrollToBottom();
       this.controls.noteTypedSetting(text);
       // A queued item drains on its own; the box may hold a draft the user is still typing.
       if (!fromQueue) this.composer.clear();
       if (!steer) this.setBusy(true);
-      window.api.chatSend(this.tab.id, text);
+      window.api.chatSend(this.tab.id, text, images);
     }
 
     stop() {
