@@ -442,10 +442,15 @@ function quitApp() {
 app.whenReady().then(() => {
   createWindow();
   createTray();
-  applyLoginItem(); // keep the sign-in entry in sync with config.json
-  // Refresh the menu's exe path (e.g. after reinstalling elsewhere). Removing
-  // only happens from the tray toggle, so a fresh test profile never deletes it.
-  if (config.explorerMenu) applyExplorerMenu(true);
+  // Keep the sign-in entry and the Explorer menu in sync with config.json, but
+  // not for a test instance (--user-data-dir): those registry entries are
+  // per user, so a test copy run from another folder would repoint them.
+  if (!app.commandLine.hasSwitch('user-data-dir')) {
+    applyLoginItem();
+    // Refresh the menu's exe path (e.g. after reinstalling elsewhere). Removing
+    // only happens from the tray toggle.
+    if (config.explorerMenu) applyExplorerMenu(true);
+  }
 
   const ok = globalShortcut.register(config.shortcut, toggleWindow);
   if (!ok) console.error(`Could not register global shortcut ${config.shortcut} (already in use?)`);
