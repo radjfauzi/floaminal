@@ -82,10 +82,21 @@
     if (e && e.tab.kind === 'agent') setView(e.tab.id, e.tab.view === 'chat' ? 'terminal' : 'chat');
   };
 
+  // New conversation: a mounted chat resets itself; an agent tab that is not shown
+  // as chat has nothing to reset, so the action is not offered there.
+  const canNewChat = (e) => !!e && e.tab.kind === 'agent' && viewKind(e.tab) === 'chat';
+  function newConversation(id) {
+    const e = entries.get(id);
+    if (!canNewChat(e)) return;
+    if (activeId !== id) activate(id);
+    if (e.view instanceof ChatView) e.view.newChat();
+  }
+
   function updateSwitch() {
     const e = active();
     const sw = $('view-switch');
     sw.hidden = !e || e.tab.kind !== 'agent';
+    $('btn-new-chat').hidden = !canNewChat(e);
     if (!e) return;
     $('view-chat').classList.toggle('active', viewKind(e.tab) === 'chat');
     $('view-term').classList.toggle('active', viewKind(e.tab) === 'terminal');
@@ -133,6 +144,7 @@
       if (e.target.classList.contains('tab-close')) closeTab(tab.id);
       else activate(tab.id);
     });
+    btn.addEventListener('contextmenu', (e) => { e.preventDefault(); showTabMenu(tab.id, e.clientX, e.clientY); });
     btn.addEventListener('dblclick', (e) => {
       if (!e.target.classList.contains('tab-close') && entry.tab.kind === 'agent') toggleView();
     });
@@ -140,6 +152,48 @@
     renderTabButton(entry);
     return entry;
   }
+
+  // Right-click menu of a tab: kept to the three things a tab needs.
+  const tabMenu = $('tab-menu');
+  function hideTabMenu() {
+    if (tabMenu.hidden) return;
+    tabMenu.hidden = true;
+    focusCurrent();
+  }
+  function showTabMenu(id, x, y) {
+    const e = entries.get(id);
+    if (!e) return;
+    const items = [];
+    if (canNewChat(e)) items.push(['New conversation', 'Ctrl+N', () => newConversation(id)]);
+    if (e.tab.kind === 'agent') {
+      items.push([viewKind(e.tab) === 'chat' ? 'Switch to terminal' : 'Switch to chat', 'Ctrl+`', () => setView(id, viewKind(e.tab) === 'chat' ? 'terminal' : 'chat')]);
+    }
+    items.push(['Close', 'Ctrl+Shift+W', () => closeTab(id)]);
+    tabMenu.replaceChildren(...items.map(([label, keys, run]) => {
+      const b = document.createElement('button');
+      b.setAttribute('role', 'menuitem');
+      b.innerHTML = '<span></span><kbd></kbd>';
+      b.firstChild.textContent = label;
+      b.lastChild.textContent = keys;
+      b.onclick = () => { hideTabMenu(); run(); };
+      return b;
+    }));
+    tabMenu.hidden = false;
+    tabMenu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - tabMenu.offsetWidth - 4))}px`;
+    tabMenu.style.top = `${Math.min(y, window.innerHeight - tabMenu.offsetHeight - 4)}px`;
+    tabMenu.firstChild.focus();
+  }
+  document.addEventListener('mousedown', (e) => { if (!tabMenu.contains(e.target)) hideTabMenu(); }, true);
+  window.addEventListener('blur', () => { tabMenu.hidden = true; });
+  tabMenu.addEventListener('keydown', (e) => {
+    const btns = [...tabMenu.children];
+    const i = btns.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideTabMenu(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      btns[(i + (e.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length].focus();
+    }
+  });
 
   function closeTab(id) {
     const entry = entries.get(id);
@@ -279,8 +333,10 @@
       if (id) activate(id);
     }
     else if (!chat || picker.isOpen() || settings.isOpen()) { /* terminal keys are handled by xterm; the picker owns its keys */ }
+    else if (e.key === 'Escape' && chat.findOpen()) { e.preventDefault(); chat.closeFind(); }
+    else if (e.ctrlKey && !e.shiftKey && key === 'f') { e.preventDefault(); chat.openFind(); }
     else if (e.key === 'Escape' && chat.busy) { e.preventDefault(); chat.stop(); }
-    else if (e.ctrlKey && key === 'n') { e.preventDefault(); chat.newChat(); }
+    else if (e.ctrlKey && key === 'n') { e.preventDefault(); newConversation(activeId); }
     else if (e.ctrlKey && (key === '=' || key === '+')) { e.preventDefault(); ChatView.fontBigger(); }
     else if (e.ctrlKey && key === '-') { e.preventDefault(); ChatView.fontSmaller(); }
     else if (e.ctrlKey && key === '0') { e.preventDefault(); ChatView.fontReset(); }
@@ -291,6 +347,7 @@
   // ---- title bar ------------------------------------------------------------------------
   $('btn-op-up').onclick = () => window.api.opacity(0.05);
   $('btn-op-down').onclick = () => window.api.opacity(-0.05);
+  $('btn-new-chat').onclick = () => newConversation(activeId);
   $('btn-hide').onclick = () => window.api.hide();
   $('btn-quit').onclick = () => window.api.quit();
   $('btn-capture').onclick = () => window.api.toggleCapture();

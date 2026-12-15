@@ -5,7 +5,8 @@
 // This file only wires the three parts together and routes events to them:
 //   ChatTranscript  (chat-transcript.js)  the scrolling messages and cards
 //   ChatComposer    (chat-composer.js)    the message box, "/" menu and its keys
-//   ChatControls    (chat-controls.js)    model, effort, mode, session dot
+//   ChatNav         (chat-nav.js)         find in chat, jump to latest
+//   ChatControls    (chat-controls.js)    mode, model, effort, context meter (composer footer)
 // Exposed as window.ChatView.
 
 (() => {
@@ -35,6 +36,7 @@
         tabId: tab.id,
         answered: () => this.composer.focus(),
       });
+      this.nav = new ChatNav(this.el, ref.messages, this.transcript);
       this.composer = new ChatComposer(ref, {
         submit: (text) => this.send(text),
         stop: () => this.stop(),
@@ -44,7 +46,6 @@
         tabId: tab.id,
         note: (text, kind) => this.transcript.addNote(text, kind),
         focusPrompt: () => this.composer.focus(),
-        newChat: () => this.newChat(),
       });
       // Short enough for one line at the minimum width; a wrapped placeholder adds a scrollbar.
       this.composer.setPlaceholder(`Message ${tab.fullLabel}…`);
@@ -67,7 +68,6 @@
       this.busy = on;
       this.transcript.setWorking(on);
       this.composer.setBusy(on);
-      this.controls.setBusy(on);
       if (!on) this.stopping = false;
     }
 
@@ -81,14 +81,11 @@
           break;
         case 'history': this.transcript.replay(ev.events || []); break;
         case 'status': if (this.busy) this.transcript.setWorkingText(ev.text); break;
+        case 'usage': this.controls.setUsage(ev); break;
         case 'mode': this.controls.showMode(ev.mode); break;
         case 'model_resolved': this.controls.syncModel(ev.resolved); break;
         case 'commands': this.composer.setCommands(ev.commands); break;
         case 'term_only': this.composer.setTermOnly(ev.names); break;
-        case 'info':
-          this.controls.setSessionTitle(`${ev.model || this.tab.fullLabel} · ${ev.cwd || ''}`);
-          this.controls.setReady(true);
-          break;
         case 'turn_end':
           this.transcript.closePermissions();
           this.transcript.finishTools();
@@ -106,13 +103,16 @@
       this.transcript.closePermissions();
       const wasBusy = this.busy;
       this.setBusy(false);
-      this.controls.setReady(false);
       if (error) this.transcript.addNote(error, 'error');
       else if (wasBusy || code) {
         const tail = stderr ? `\n${stderr.split('\n').slice(-4).join('\n')}` : '';
         this.transcript.addNote(`${this.tab.fullLabel} exited (code ${code}). Your next message continues the conversation.${tail}`, 'error');
       }
     }
+
+    openFind() { this.nav.openFind(); }
+    findOpen() { return this.nav.isFindOpen(); }
+    closeFind() { this.nav.closeFind(); }
 
     // ---- user actions ---------------------------------------------------------------
     send(text) {
@@ -139,7 +139,7 @@
       this.transcript.closePermissions();
       window.api.newConversation(this.tab.id);
       this.transcript.clear();
-      this.controls.setReady(false);
+      this.controls.setUsage({});
       this.setBusy(false);
       this.start();
       this.composer.focus();

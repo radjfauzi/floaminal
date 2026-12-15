@@ -17,20 +17,31 @@
 const { spawn } = require('child_process');
 
 const MODE_FLAGS = { 'accept-edits': 'accept-edits', auto: 'auto', plan: 'plan' };
-const MODE_LABELS = { default: 'Ask', 'accept-edits': 'Accept edits', auto: 'Auto', plan: 'Plan' };
+const MODE_LABELS = { default: 'Ask for approval', 'accept-edits': 'Accept edits', plan: 'Plan', auto: 'Approve for me' };
+// Shift+Tab order; modes agy adds later go after these.
+const MODE_ORDER = Object.keys(MODE_LABELS);
+const modeRank = (id) => { const i = MODE_ORDER.indexOf(id); return i < 0 ? MODE_ORDER.length : i; };
 
 function textOf(content) {
   if (!content) return '';
   if (Array.isArray(content)) return content.map(textOf).filter(Boolean).join('\n');
   if (content.type === 'text') return content.text || '';
   if (content.type === 'content') return textOf(content.content);
-  if (content.type === 'diff') return `${content.path || ''}\n${content.newText || ''}`.trim();
+  if (content.type === 'diff') return '';
   return '';
 }
 
 // ACP ToolKind -> generic tool kind (see src/agents/index.js).
 const TOOL_KINDS = { read: 'read', search: 'search', edit: 'edit', delete: 'edit', move: 'edit', execute: 'exec', fetch: 'web' };
 const toolKind = (u) => TOOL_KINDS[u.kind] || 'other';
+
+// ACP `diff` content items. agy sends whole-file texts, oldText absent for a new file.
+function diffsOf(content) {
+  const items = Array.isArray(content) ? content : content ? [content] : [];
+  const diffs = items.filter((c) => c && c.type === 'diff' && c.path)
+    .map((c) => ({ path: c.path, oldText: c.oldText == null ? null : c.oldText, newText: c.newText || '' }));
+  return diffs.length ? diffs : null;
+}
 
 function toolSummary(u) {
   const a = u.rawInput || u.args || {};
@@ -52,6 +63,7 @@ class AntigravityChat {
     this.replaying = false;
     this.userBuf = '';
     this.textSeq = 0;
+    this.thoughtSeq = 0;
     this.lastKind = null;
     this.configOptions = [];
   }
@@ -152,7 +164,8 @@ class AntigravityChat {
       model: modelOpt ? modelOpt.currentValue : '',
       effort: effortOpt ? effortOpt.currentValue : '',
       effortHasAuto: false,
-      modes: modes.map((m) => ({ id: m.id, label: MODE_LABELS[m.id] || m.name, hint: m.description || '' })),
+      modes: modes.slice().sort((a, b) => modeRank(a.id) - modeRank(b.id))
+        .map((m) => ({ id: m.id, label: MODE_LABELS[m.id] || m.name, hint: m.description || '' })),
       mode: currentMode,
       commands: this.commands || [],
     };
@@ -211,10 +224,10 @@ class AntigravityChat {
   out(ev) {
     if (this.replaying) {
       if (!this.historyEvents) this.historyEvents = [];
-      if (ev.type === 'text' && ev.delta != null) {
+      if ((ev.type === 'text' || ev.type === 'reasoning') && ev.delta != null) {
         const last = this.historyEvents[this.historyEvents.length - 1];
-        if (last && last.type === 'text' && last.key === ev.key) { last.text += ev.delta; return; }
-        this.historyEvents.push({ type: 'text', key: ev.key, text: ev.delta });
+        if (last && last.type === ev.type && last.key === ev.key) { last.text += ev.delta; return; }
+        this.historyEvents.push({ type: ev.type, key: ev.key, text: ev.delta });
         return;
       }
       if (ev.type === 'tool' || ev.type === 'tool_result' || ev.type === 'user') this.historyEvents.push(ev);
@@ -242,6 +255,8 @@ class AntigravityChat {
         if (!this.replaying) this.emit({ type: 'status', text: 'Writing…' });
         break;
       case 'agent_thought_chunk':
+        if (this.lastKind !== 'agent_thought_chunk') this.thoughtSeq++;
+        if (textOf(u.content)) this.out({ type: 'reasoning', key: `t${this.thoughtSeq}`, delta: textOf(u.content) });
         if (!this.replaying) this.emit({ type: 'status', text: 'Thinking…' });
         break;
       case 'tool_call':
@@ -268,6 +283,11 @@ class AntigravityChat {
       case 'config_option_update':
         if (Array.isArray(u.configOptions)) this.configOptions = u.configOptions;
         break;
+      case 'usage_update':
+        // {used, size} is already the context fill (verified with agy 1.5.30); it
+        // also arrives during session/load, so it is not part of the replayed history.
+        if (u.size) this.emit({ type: 'usage', used: u.used || 0, size: u.size });
+        break;
       case 'session_info_update':
         if (u.title) this.emit({ type: 'title', title: u.title });
         break;
@@ -278,8 +298,10 @@ class AntigravityChat {
   }
 
   toolDone(u) {
-    const output = textOf(u.content) || (typeof u.rawOutput === 'string' ? u.rawOutput : u.rawOutput ? JSON.stringify(u.rawOutput, null, 2) : '');
-    this.out({ type: 'tool_result', id: u.toolCallId, error: u.status === 'failed', output });
+    const diffs = diffsOf(u.content);
+    // An edit's rawOutput is an empty object; the diff is its result.
+    const output = textOf(u.content) || (diffs ? '' : typeof u.rawOutput === 'string' ? u.rawOutput : u.rawOutput ? JSON.stringify(u.rawOutput, null, 2) : '');
+    this.out({ type: 'tool_result', id: u.toolCallId, error: u.status === 'failed', output, ...(diffs ? { diffs } : {}) });
   }
 
   permission(msg) {

@@ -18,7 +18,7 @@
   marked.use({ renderer: { html: (token) => escapeHtml(typeof token === 'string' ? token : token.text) } });
 
   // Event types replayed from an earlier conversation.
-  const HISTORY_TYPES = ['user', 'text', 'tool', 'tool_result', 'question'];
+  const HISTORY_TYPES = ['user', 'text', 'reasoning', 'tool', 'tool_result', 'question'];
 
   // Group summary: "Reading 4 files, running 2 commands…" while live,
   // "Read 4 files, ran 2 commands" when done. [live verb, done verb, noun, plural]
@@ -55,6 +55,8 @@
       this.hasContent = false;
       this.textBlocks = new Map();
       this.toolCards = new Map();
+      this.reasoningBlocks = new Map();
+      this.liveReasoning = null; // block still being streamed
       this.group = null; // open tool group
       this.openPermissions = new Map(); // close callback -> primary button
       this.questionCards = new Map();   // tool use id -> { root, questions, settled }
@@ -76,6 +78,7 @@
       this.renderers = {
         user: (ev) => this.addUser(ev.text),
         text: (ev) => this.text(ev),
+        reasoning: (ev) => this.reasoning(ev),
         tool: (ev) => this.tool(ev),
         tool_result: (ev) => this.toolResult(ev),
         permission: (ev) => this.permission(ev),
@@ -106,6 +109,8 @@
       this.closePermissions();
       this.textBlocks.clear();
       this.toolCards.clear();
+      this.reasoningBlocks.clear();
+      this.liveReasoning = null;
       this.group = null;
       this.questionCards.clear();
       [...this.ref.messages.children].forEach((c) => {
@@ -148,16 +153,32 @@
         return;
       }
       block.el.innerHTML = DOMPurify.sanitize(marked.parse(block.text));
-      block.el.querySelectorAll('pre').forEach((pre) => {
-        const btn = el('button', 'copy-btn', 'Copy');
+      // Streaming re-renders replace the <pre>s, so the wrap choice is kept by
+      // block position, per message only.
+      if (!block.wrap) block.wrap = new Set();
+      block.el.querySelectorAll('pre').forEach((pre, i) => {
+        const bar = el('div', 'code-actions');
+        const wrap = el('button', 'code-btn', 'Wrap lines');
+        wrap.type = 'button';
+        wrap.setAttribute('aria-pressed', 'false');
+        const setWrap = (on) => {
+          pre.classList.toggle('wrap', on);
+          wrap.classList.toggle('on', on);
+          wrap.setAttribute('aria-pressed', String(on));
+          if (on) block.wrap.add(i); else block.wrap.delete(i);
+        };
+        wrap.addEventListener('click', () => setWrap(!pre.classList.contains('wrap')));
+        const btn = el('button', 'code-btn', 'Copy code');
         btn.type = 'button';
         btn.addEventListener('click', () => {
           const code = pre.querySelector('code');
           window.api.copy(code ? code.innerText : pre.innerText);
           btn.textContent = 'Copied';
-          setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
+          setTimeout(() => { btn.textContent = 'Copy code'; }, 1200);
         });
-        pre.appendChild(btn);
+        bar.append(wrap, btn);
+        pre.appendChild(bar);
+        if (block.wrap.has(i)) setWrap(true);
       });
     }
 
@@ -177,9 +198,24 @@
 
     addUser(text) {
       this.closeGroup();
+      this.closeReasoning();
       const row = el('div', 'msg user');
       row.appendChild(el('div', 'bubble', text));
+      row.appendChild(this.copyAction(() => text));
       this.append(row);
+    }
+
+    // Hover action on a message; copies the markdown source, not the rendered text.
+    copyAction(source) {
+      const btn = el('button', 'msg-copy', 'Copy');
+      btn.type = 'button';
+      btn.title = 'Copy message';
+      btn.addEventListener('click', () => {
+        window.api.copy(source());
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
+      });
+      return btn;
     }
 
     addNote(text, kind = '') { this.append(el('div', 'note ' + kind, text)); }
@@ -188,6 +224,7 @@
       const sub = this.subScope(ev);
       if (sub === false) return;
       this.closeGroup(sub || this);
+      if (!sub) this.closeReasoning();
       let b = this.textBlocks.get(ev.key);
       if (!b) {
         const body = el('div', 'md');
@@ -200,7 +237,10 @@
           head.append(el('span', 'tool-name', 'Text'), el('span', 'tool-arg'));
           row.append(head, body);
           sub.card.children.appendChild(row);
-        } else this.append(row);
+        } else {
+          row.appendChild(this.copyAction(() => b.text));
+          this.append(row);
+        }
         b = { el: body, text: '', plain: !!ev.plain, peek: sub ? row.querySelector('.tool-arg') : null };
         this.textBlocks.set(ev.key, b);
       }
@@ -220,6 +260,46 @@
       return card.sub || (card.sub = { card, group: null, tools: 0 });
     }
 
+    // ---- reasoning --------------------------------------------------------------
+    // Collapsed <details>: "Reasoning" plus the latest line as a live preview
+    // while it streams; opening shows everything. Like text, it ends a tool
+    // group, so the order on screen is the order it happened in. The block is
+    // only created once there is text: empty thinking leaves nothing behind.
+    reasoning(ev) {
+      const sub = this.subScope(ev);
+      if (sub === false) return;
+      const add = ev.delta != null ? ev.delta : ev.text || '';
+      let b = this.reasoningBlocks.get(ev.key);
+      if (!b) {
+        if (!add.trim()) return;
+        // A subagent's reasoning goes into its own row and never touches the
+        // main agent's live block (which only the main agent's events close).
+        this.closeGroup(sub || this);
+        if (!sub) this.closeReasoning();
+        const root = el('details', 'reasoning live');
+        const head = el('summary');
+        const preview = el('span', 'reasoning-preview');
+        head.append(el('span', 'reasoning-label', 'Reasoning'), preview);
+        const body = el('div', 'reasoning-body');
+        root.append(head, body);
+        if (sub) { root.classList.remove('live'); sub.card.children.appendChild(root); } else this.append(root);
+        b = { root, preview, body, text: '' };
+        this.reasoningBlocks.set(ev.key, b);
+        if (!sub) this.liveReasoning = b;
+      }
+      if (ev.delta != null) b.text += ev.delta; else b.text = add;
+      b.body.textContent = b.text;
+      const lines = b.text.split('\n').map((l) => l.trim()).filter(Boolean);
+      b.preview.textContent = lines[lines.length - 1] || '';
+      if (this.nearBottom()) this.scrollToBottom();
+    }
+
+    closeReasoning() {
+      if (!this.liveReasoning) return;
+      this.liveReasoning.root.classList.remove('live');
+      this.liveReasoning = null;
+    }
+
     // ---- tool groups ------------------------------------------------------------
     // Consecutive tools between two pieces of text share one row. The row is a
     // <details>; each tool is a nested <details> line with two empty slots for
@@ -231,6 +311,7 @@
       if (sub === false) return;
       const scope = sub || this;
       const group = scope.group || this.openGroup(scope);
+      if (!sub) this.closeReasoning();
       const line = el('details', 'tool running');
       const summary = el('summary');
       const subagent = ev.kind === 'subagent';
@@ -249,7 +330,18 @@
       const card = { root: line, body, extra, children, group, kind: ev.kind || 'other', state: 'running', sub: null };
       group.tools.push(card);
       this.toolCards.set(ev.id, card);
+      this.showDiffs(card, ev.diffs);
       this.updateGroup(group);
+    }
+
+    // Edits are shown open: the diff is what the user wants to see.
+    showDiffs(card, diffs) {
+      if (!diffs || !diffs.length || card.diffShown) return;
+      card.diffShown = true;
+      card.root.classList.add('has-diff');
+      card.extra.appendChild(window.ChatDiff.render(diffs, (t) => window.api.copy(t)));
+      card.root.open = true;
+      card.group.root.open = true;
     }
 
     toolResult(ev) {
@@ -261,6 +353,7 @@
       if (card.sub) this.closeGroup(card.sub); // the subagent is finished
       card.root.classList.remove('running');
       card.root.classList.add(card.state);
+      this.showDiffs(card, ev.diffs);
       if (ev.output) card.body.appendChild(this.outputBlock(ev.output));
       this.updateGroup(card.group);
     }
@@ -315,7 +408,7 @@
     }
 
     // A turn that ended (or a replayed history) leaves no tool spinning.
-    finishTools() { this.closeGroup(); }
+    finishTools() { this.closeGroup(); this.closeReasoning(); }
 
     permission(ev) {
       const card = el('div', 'permission');

@@ -21,6 +21,9 @@
 //   history {events}             earlier conversation, rendered without animation
 //   user {text}                  a user message (history only)
 //   text {key, delta | text, plain?, parent?}   assistant text, streamed or whole
+//   reasoning {key, delta | text, parent?}   the agent's thinking, streamed or whole. Same
+//                                shape as text; the transcript shows it as a
+//                                collapsed block. Skip empty reasoning.
 //   status {text}                what the agent is doing right now
 //   tool {id, name, kind, summary, input, parent?} / tool_result {id, error, output, parent?}
 //                                parent (also on text): id of the subagent tool call whose own
@@ -30,10 +33,17 @@
 //                                todo | question | other. Claude maps tool names,
 //                                Antigravity maps the ACP tool kind. The transcript
 //                                groups consecutive tools between two texts by kind.
+//                                A file edit may carry diffs:[{path, oldText, newText,
+//                                snippet}] on the tool event (Claude: from the tool
+//                                input) or on its tool_result (Antigravity: ACP diff
+//                                content, only sent when the call completes). oldText
+//                                null = new file; snippet = fragment, not whole file.
 //   question {id, requestId, questions:[{question, header, multiSelect, options:[{label, description}]}]}
 //                                 a question for the user; requestId is null in history. Answered
 //                                 through respondQuestion(requestId, {question: answer} | null)
 //   permission {requestId, title, detail, options:[{id,label,kind,primary}]}
+//   usage {used, size}           context window fill in tokens: what the next request
+//                                will carry, and the window size. Not sent while unknown.
 //   mode {mode} / model_resolved {resolved} / commands {commands} / term_only {names}
 //   info {model, cwd} / title {title} / notice {text, error}
 //   turn_end {error, stopped}

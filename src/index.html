@@ -15,6 +15,9 @@
       <button id="view-chat" role="tab">Chat</button>
       <button id="view-term" role="tab">Term</button>
     </div>
+    <button id="btn-new-chat" title="New conversation (Ctrl+N)" aria-label="New conversation" hidden>
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-6M17.5 3.5a2.1 2.1 0 013 3L12 15l-4 1 1-4 8.5-8.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
     <button id="btn-capture" class="badge" title="Toggle hidden from screen share"></button>
     <span class="spacer"></span>
     <button id="btn-op-down" title="Less opaque (Ctrl+Shift+↓)">◐−</button>
@@ -32,18 +35,12 @@
   </nav>
   <div id="picker" role="dialog" aria-label="New tab" hidden></div>
 
+  <div id="tab-menu" role="menu" hidden></div>
+
   <div id="views"></div>
 
   <template id="chat-template">
     <section class="view chat">
-      <div class="chat-bar">
-        <span class="dot idle" data-ref="status" title="Agent session"></span>
-        <select data-ref="model" title="Model"></select>
-        <select data-ref="effort" title="Effort"></select>
-        <button class="mode-btn mode-default" data-ref="mode" title="Permission mode (Shift+Tab)">Ask</button>
-        <span class="spacer"></span>
-        <button data-ref="new" title="New conversation (Ctrl+N)">＋ New</button>
-      </div>
       <div class="messages" data-ref="messages">
         <div class="chat-empty" data-ref="empty">
           <div class="empty-mark">▸</div>
@@ -51,10 +48,29 @@
           <div class="muted-text">Runs <code data-ref="empty-cmd"></code> in <span data-ref="cwd"></span></div>
         </div>
       </div>
+      <div class="composer-top">
+        <div data-slot="queue"></div>
+        <div data-slot="todo"></div>
+      </div>
       <div class="slash-menu" data-ref="slash" role="listbox" hidden></div>
       <form class="composer" data-ref="composer">
         <textarea class="prompt" data-ref="prompt" rows="1" placeholder="Message…  (Enter to send, Shift+Enter for a new line)"></textarea>
-        <button class="send" data-ref="send" type="submit" title="Send (Enter)">➤</button>
+        <div class="composer-foot">
+          <button class="foot-btn attach" data-slot="attach" type="button" disabled title="Attach files (coming soon)" aria-label="Attach files">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8 8a5 5 0 01-7-7l8.5-8.5a3.3 3.3 0 014.7 4.7L9.5 17.2a1.7 1.7 0 01-2.4-2.4L14.5 7.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="foot-chips">
+            <button class="mode-btn mode-default" data-ref="mode" type="button" title="Permission mode (Shift+Tab)">Ask for approval</button>
+            <select data-ref="model" title="Model"></select>
+            <select data-ref="effort" title="Effort"></select>
+          </div>
+          <span class="spacer"></span>
+          <span class="meter" data-ref="meter" hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle class="meter-track" cx="10" cy="10" r="8"/><circle class="meter-fill" data-ref="meter-ring" cx="10" cy="10" r="8" transform="rotate(-90 10 10)"/></svg>
+            <span data-ref="meter-pct"></span>
+          </span>
+          <button class="send" data-ref="send" type="submit" title="Send (Enter)">➤</button>
+        </div>
       </form>
     </section>
   </template>
@@ -82,8 +98,9 @@
         <tr><td><kbd>Ctrl+=</kbd> / <kbd>Ctrl+-</kbd> / <kbd>Ctrl+0</kbd></td><td>Font bigger / smaller / reset</td></tr>
         <tr><th colspan="2">Chat</th></tr>
         <tr><td><kbd>Enter</kbd> / <kbd>Shift+Enter</kbd></td><td>Send / new line</td></tr>
-        <tr><td><kbd>Esc</kbd></td><td>Stop the agent while it is working</td></tr>
-        <tr><td><kbd>Ctrl+N</kbd></td><td>New conversation in this tab</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>Stop the agent while it is working (closes the find bar first)</td></tr>
+        <tr><td><kbd>Ctrl+F</kbd></td><td>Find in chat (<kbd>Enter</kbd> / <kbd>Shift+Enter</kbd> next / previous)</td></tr>
+        <tr><td><kbd>Ctrl+N</kbd></td><td>New conversation in this tab (also the title bar button and right-click on a tab)</td></tr>
         <tr><td><kbd>Shift+Tab</kbd></td><td>Next permission mode</td></tr>
         <tr><td><kbd>/</kbd></td><td>Commands and skills (↑↓ choose, Tab complete)</td></tr>
         <tr><th colspan="2">Terminal: copy &amp; paste</th></tr>
@@ -106,7 +123,9 @@
   <script src="../node_modules/dompurify/dist/purify.min.js"></script>
   <script src="chat-dom.js"></script>
   <script src="chat-question.js"></script>
+  <script src="chat-diff.js"></script>
   <script src="chat-transcript.js"></script>
+  <script src="chat-nav.js"></script>
   <script src="chat-composer.js"></script>
   <script src="chat-controls.js"></script>
   <script src="chat-view.js"></script>
