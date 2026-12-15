@@ -113,6 +113,7 @@
       this.liveReasoning = null;
       this.group = null;
       this.questionCards.clear();
+      this.lastAssistant = null;
       [...this.ref.messages.children].forEach((c) => {
         if (c !== this.ref.empty && c !== this.working) c.remove();
       });
@@ -218,6 +219,20 @@
       return btn;
     }
 
+    // "Fork from this response": the host opens a new tab with a copy of the
+    // conversation up to here. The row's place among the assistant messages
+    // identifies it; the text lets the main process check it.
+    forkAction(row, source) {
+      const btn = el('button', 'msg-fork', 'Fork');
+      btn.type = 'button';
+      btn.title = 'Fork from this response';
+      btn.addEventListener('click', () => {
+        const index = [...this.ref.messages.querySelectorAll(':scope > .msg.assistant')].indexOf(row);
+        if (index >= 0) this.host.fork({ index, text: source() });
+      });
+      return btn;
+    }
+
     addNote(text, kind = '') { this.append(el('div', 'note ' + kind, text)); }
 
     text(ev) {
@@ -238,7 +253,15 @@
           row.append(head, body);
           sub.card.children.appendChild(row);
         } else {
-          row.appendChild(this.copyAction(() => b.text));
+          const actions = el('div', 'msg-actions');
+          if (!ev.plain && this.host.fork) {
+            actions.appendChild(this.forkAction(row, () => b.text));
+            if (this.lastAssistant) this.lastAssistant.classList.remove('last');
+            row.classList.add('last');
+            this.lastAssistant = row;
+          }
+          actions.appendChild(this.copyAction(() => b.text));
+          row.appendChild(actions);
           this.append(row);
         }
         b = { el: body, text: '', plain: !!ev.plain, peek: sub ? row.querySelector('.tool-arg') : null };

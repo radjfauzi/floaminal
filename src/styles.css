@@ -323,7 +323,7 @@ kbd {
   transition: opacity .12s;
 }
 .md pre:hover .code-actions, .code-actions:focus-within { opacity: 1; }
-.code-btn, .msg-copy, .find-bar button, .jump-latest {
+.code-btn, .msg-copy, .msg-fork, .find-bar button, .jump-latest {
   background: var(--surface-chip);
   border: 1px solid var(--border);
   color: var(--muted);
@@ -332,7 +332,7 @@ kbd {
   padding: 1px 7px;
   cursor: pointer;
 }
-.code-btn:hover, .msg-copy:hover, .find-bar button:hover { color: var(--fg); }
+.code-btn:hover, .msg-copy:hover, .msg-fork:hover, .find-bar button:hover { color: var(--fg); }
 .code-btn.on { color: var(--fg); border-color: var(--border-focus); }
 .md pre.wrap { overflow-x: hidden; }
 .md pre.wrap code { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -347,6 +347,21 @@ kbd {
   transition: opacity .12s;
 }
 .msg:hover .msg-copy, .msg-copy:focus-visible { opacity: 1; }
+.msg-actions {
+  position: absolute;
+  top: -8px;
+  right: 0;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity .12s;
+}
+.msg:hover .msg-actions, .msg-actions:focus-within { opacity: 1; }
+.msg-actions .msg-copy { position: static; opacity: 1; }
+/* Agents that cannot cut a fork (Antigravity) offer it on the latest response only */
+.chat[data-fork-at="last"] .msg.assistant:not(.last) .msg-fork,
+.chat[data-fork-at=""] .msg-fork,
+.chat.busy .msg-fork { display: none; }
 
 /* Find in chat: bar at the top of the transcript, matches via CSS highlights */
 .find-bar {

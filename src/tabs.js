@@ -59,8 +59,8 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     try {
       const data = {
         active,
-        tabs: tabs.map(({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd }) =>
-          ({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd })),
+        tabs: tabs.map(({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd, fork }) =>
+          ({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd, fork })),
       };
       fs.writeFileSync(TABS_PATH, JSON.stringify(data, null, 2));
     } catch (err) {
@@ -106,6 +106,8 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       sessionTitle: isSessionId(spec.sessionId) && typeof spec.sessionTitle === 'string' ? spec.sessionTitle.slice(0, 200) : undefined,
       mode: null,
       cwd,
+      // Claude fork not yet written to disk: { from, at } (see agents/claude.js).
+      fork: spec.fork && isSessionId(spec.fork.from) && isSessionId(spec.fork.at) ? { from: spec.fork.from, at: spec.fork.at } : undefined,
     };
   }
 
@@ -116,6 +118,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     const entry = agent ? CATALOG.find((c) => c.id === t.agent) : null;
     return {
       ...t,
+      forkAt: agent ? agent.forkAt || null : null,
       // Tab icon: the catalog's mark (null = initial-letter fallback).
       logo: entry ? entry.logo : null,
       dir,
@@ -195,7 +198,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     } else {
       const prefs = agentPrefs(t);
       if (!t.sessionId) t.sessionId = prefs.agent.newSessionId();
-      const agentArgs = prefs.agent.terminalArgs({ cwd: cwdOf(t), sessionId: t.sessionId, model: prefs.model, effort: prefs.effort, mode: prefs.mode });
+      const agentArgs = prefs.agent.terminalArgs({ cwd: cwdOf(t), sessionId: t.sessionId, model: prefs.model, effort: prefs.effort, mode: prefs.mode, fork: t.fork });
       startup = commandLine(shell, prefs.command, agentArgs);
       save();
     }
@@ -232,7 +235,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       const agent = agents.get(t.agent);
       if (agent.detectSession) {
         const id = agent.detectSession(cwdOf(t), t.sessionId, r.termStartedAt);
-        if (id && id !== t.sessionId) { t.sessionId = id; changed(t); }
+        if (id && id !== t.sessionId) { t.sessionId = id; t.fork = undefined; changed(t); }
       } else {
         r.detectSince = r.termStartedAt;
       }
@@ -250,13 +253,15 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       cwd: cwdOf(t),
       env: shellEnv(),
       sessionId: t.sessionId,
+      fork: t.fork,
+      ignoreSessions: tabs.filter((x) => x.id !== t.id && x.kind === 'agent' && x.agent === t.agent && x.sessionId).map((x) => x.sessionId),
       model: prefs.model,
       effort: prefs.effort,
       mode: t.mode || prefs.mode,
       detectSince: r.detectSince,
       onEvent: (ev) => {
         if (r.chat !== session) return;
-        if (ev.type === 'session' && ev.id && ev.id !== t.sessionId) { t.sessionId = ev.id; changed(t); }
+        if (ev.type === 'session' && ev.id && ev.id !== t.sessionId) { t.sessionId = ev.id; t.fork = undefined; changed(t); }
         if (ev.type === 'mode' || (ev.type === 'meta' && ev.mode)) t.mode = ev.mode;
         if (ev.type === 'meta' && onMeta) onMeta(t.agent, ev);
         if (ev.type === 'title' && ev.title && ev.title !== t.sessionTitle) { t.sessionTitle = ev.title; changed(t); }
@@ -336,9 +341,27 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     stopTab(t);
     t.sessionId = agents.get(t.agent).newSessionId();
     t.sessionTitle = null;
+    t.fork = undefined;
     t.mode = null;
     rt(t.id).detectSince = 0;
     changed(t);
+  }
+
+  // Fork from a response: a new Chat tab (same agent and folder) that continues a
+  // copy of the conversation. The source tab and its session are not touched; the
+  // copy gets its own session id, so no two processes share one.
+  async function forkTab(id, req) {
+    const t = find(id);
+    if (!t || t.kind !== 'agent') throw new Error('Only agent conversations can be forked.');
+    const agent = agents.get(t.agent);
+    if (!agent.fork) throw new Error(`${agent.label} cannot fork a conversation.`);
+    const r = rt(t.id);
+    const out = await agent.fork({ cwd: cwdOf(t), sessionId: t.sessionId, fork: t.fork, chat: r.chat, index: Number(req && req.index), text: String((req && req.text) || '') });
+    const nt = addTab({
+      agent: t.agent, view: 'chat', cwd: t.cwd, sessionId: out.sessionId, fork: out.fork,
+      sessionTitle: t.sessionTitle ? (t.sessionTitle.startsWith('Fork: ') ? t.sessionTitle : `Fork: ${t.sessionTitle}`) : undefined,
+    });
+    return publicTab(nt);
   }
 
   // ---- IPC -------------------------------------------------------------------------
@@ -379,6 +402,9 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     save();
   });
   ipcMain.handle('tab:set-view', (_e, { id, view }) => setView(id, view));
+  ipcMain.handle('tab:fork', async (_e, { id, index, text }) => {
+    try { return { tab: await forkTab(id, { index, text }) }; } catch (err) { return { error: err.message }; }
+  });
   ipcMain.on('tab:new-conversation', (_e, id) => newConversation(id));
 
   ipcMain.on('pty:start', (_e, { tabId, cols, rows }) => { const t = find(tabId); if (t) startPty(t, cols, rows); });

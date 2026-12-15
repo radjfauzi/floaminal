@@ -3,12 +3,15 @@
 // Chat agents. Each adapter module exports:
 //   id, label, shortLabel, defaultCommand
 //   configKeys { command, model, effort, mode }   keys in config.json
-//   Chat         class: new Chat({ command, cwd, env, sessionId, model, effort, mode,
+//   Chat         class: new Chat({ command, cwd, env, sessionId, fork, ignoreSessions, model, effort, mode,
 //                                  detectSince, onEvent, onExit })
 //                with start(), send(text), interrupt(), respondPermission(id, optionId), respondQuestion(id, answers) (Claude only),
 //                setModel(v), setEffort(v), setMode(id), stop()
-//   terminalArgs({ cwd, sessionId, model, effort, mode })  CLI args that continue
+//   terminalArgs({ cwd, sessionId, model, effort, mode, fork })  CLI args that continue
 //                the same conversation in the terminal view
+//   forkAt       optional: 'any' (cut at any response) | 'last' (latest response only) | null
+//   fork({ cwd, sessionId, fork, chat, index, text })  optional; returns (or Promise of)
+//                { sessionId, fork? } for a new Chat tab continuing a copy of the conversation
 //   detectSession(cwd, currentId, sinceMs) | null
 //   newSessionId()  id for a new conversation, or null if the agent assigns it
 //   listSessions({ command, cwd, env })  optional; Promise of the conversations of
