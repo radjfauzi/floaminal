@@ -6,6 +6,7 @@
 //   ChatTranscript  (chat-transcript.js)  the scrolling messages and cards
 //   ChatComposer    (chat-composer.js)    the message box, "/" and "@" menus, chips (chat-chips.js) and its keys
 //   ChatNav         (chat-nav.js)         find in chat, jump to latest
+//   ChatTodos       (chat-todos.js)       task list panel above the composer
 //   ChatControls    (chat-controls.js)    mode, model, effort, context meter (composer footer)
 // Exposed as window.ChatView.
 
@@ -14,6 +15,12 @@
   const root = document.documentElement;
   const setFont = (px) => root.style.setProperty('--chat-font', `${Math.min(28, Math.max(9, px))}px`);
   const getFont = () => parseInt(getComputedStyle(root).getPropertyValue('--chat-font'), 10) || baseFont;
+
+  // Lists in a replayed history are snapshots; the last one is the current state.
+  const lastTodos = (events = []) => {
+    const last = events.filter((e) => e.type === 'todos').pop();
+    return last ? last.items : [];
+  };
 
   class ChatView {
     // tab: { id, agent, fullLabel }, parent: element, cfg: { cwd }, command: CLI name
@@ -36,6 +43,7 @@
         tabId: tab.id,
         answered: () => this.composer.focus(),
       });
+      this.todos = new ChatTodos(this.el.querySelector('[data-slot="todo"]'));
       this.nav = new ChatNav(this.el, ref.messages, this.transcript);
       this.composer = new ChatComposer(ref, {
         submit: (text) => this.send(text),
@@ -70,6 +78,7 @@
     setBusy(on) {
       this.busy = on;
       this.transcript.setWorking(on);
+      this.todos.setBusy(on);
       this.composer.setBusy(on);
       if (!on) this.stopping = false;
     }
@@ -82,7 +91,11 @@
           this.controls.applyMeta(ev);
           if (ev.commands && ev.commands.length) this.composer.setCommands(ev.commands);
           break;
-        case 'history': this.transcript.replay(ev.events || []); break;
+        case 'history':
+          this.transcript.replay(ev.events || []);
+          this.todos.set(lastTodos(ev.events));
+          break;
+        case 'todos': this.todos.set(ev.items); break;
         case 'status': if (this.busy) this.transcript.setWorkingText(ev.text); break;
         case 'usage': this.controls.setUsage(ev); break;
         case 'mode': this.controls.showMode(ev.mode); break;
@@ -142,6 +155,7 @@
       this.transcript.closePermissions();
       window.api.newConversation(this.tab.id);
       this.transcript.clear();
+      this.todos.clear();
       this.controls.setUsage({});
       this.setBusy(false);
       this.start();

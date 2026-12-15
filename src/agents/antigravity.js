@@ -8,7 +8,7 @@
 //     session/set_mode, session/set_config_option (model, thought_level)
 //   ← session/update notifications: agent_message_chunk, agent_thought_chunk,
 //     user_message_chunk (replay), tool_call, tool_call_update,
-//     available_commands_update, current_mode_update, session_info_update, ...
+//     available_commands_update, current_mode_update, session_info_update, plan, ...
 //   ← session/request_permission (answered with the chosen optionId)
 //
 // The terminal view continues the same conversation with
@@ -33,7 +33,9 @@ function textOf(content) {
 
 // ACP ToolKind -> generic tool kind (see src/agents/index.js).
 const TOOL_KINDS = { read: 'read', search: 'search', edit: 'edit', delete: 'edit', move: 'edit', execute: 'exec', fetch: 'web' };
-const toolKind = (u) => TOOL_KINDS[u.kind] || 'other';
+// agy's own todo tool (probed 1.5.30): it never sends ACP `plan` updates.
+const isStepsTool = (u) => u.name === 'update_steps';
+const toolKind = (u) => (isStepsTool(u) ? 'todo' : TOOL_KINDS[u.kind] || 'other');
 
 // ACP `diff` content items. agy sends whole-file texts, oldText absent for a new file.
 function diffsOf(content) {
@@ -43,8 +45,19 @@ function diffsOf(content) {
   return diffs.length ? diffs : null;
 }
 
+// ACP plan entries {content, status pending|in_progress|completed, priority} as generic todos.
+function planItems(entries) {
+  return (Array.isArray(entries) ? entries : []).map((e) => ({ text: e.content || '', status: e.status || 'pending' }));
+}
+
+// update_steps {steps:[{title, status pending|in_progress|done}]} is the whole list each call.
+function stepItems(steps) {
+  return (Array.isArray(steps) ? steps : []).map((e) => ({ text: e.title || '', status: e.status === 'done' ? 'completed' : e.status || 'pending' }));
+}
+
 function toolSummary(u) {
   const a = u.rawInput || u.args || {};
+  if (isStepsTool(u) && Array.isArray(a.steps)) return `${a.steps.length} steps`;
   return String(a.CommandLine || a.command || u.title || a.Path || a.path || '').split('\n')[0];
 }
 
@@ -66,6 +79,7 @@ class AntigravityChat {
     this.thoughtSeq = 0;
     this.lastKind = null;
     this.configOptions = [];
+    this.stepsCalls = new Set();
   }
 
   start() {
@@ -230,7 +244,7 @@ class AntigravityChat {
         this.historyEvents.push({ type: ev.type, key: ev.key, text: ev.delta });
         return;
       }
-      if (ev.type === 'tool' || ev.type === 'tool_result' || ev.type === 'user') this.historyEvents.push(ev);
+      if (ev.type === 'tool' || ev.type === 'tool_result' || ev.type === 'user' || ev.type === 'todos') this.historyEvents.push(ev);
       return;
     }
     this.emit(ev);
@@ -259,13 +273,29 @@ class AntigravityChat {
         if (textOf(u.content)) this.out({ type: 'reasoning', key: `t${this.thoughtSeq}`, delta: textOf(u.content) });
         if (!this.replaying) this.emit({ type: 'status', text: 'Thinking…' });
         break;
-      case 'tool_call':
-        this.out({ type: 'tool', id: u.toolCallId, name: u.name || u.kind || 'tool', kind: toolKind(u), summary: toolSummary(u), input: u.rawInput || u.args || {} });
+      case 'tool_call': {
+        const input = u.rawInput || u.args || {};
+        this.out({ type: 'tool', id: u.toolCallId, name: u.name || u.kind || 'tool', kind: toolKind(u), summary: toolSummary(u), input });
+        if (isStepsTool(u)) {
+          if (Array.isArray(input.steps)) this.out({ type: 'todos', items: stepItems(input.steps) });
+          if (u.status !== 'completed' && u.status !== 'failed') this.stepsCalls.add(u.toolCallId);
+        }
         if (u.status === 'completed' || u.status === 'failed') this.toolDone(u);
         else if (!this.replaying) this.emit({ type: 'status', text: `Running ${u.title || u.name || 'tool'}…` });
         break;
-      case 'tool_call_update':
+      }
+      case 'tool_call_update': {
+        if (isStepsTool(u) || this.stepsCalls.has(u.toolCallId)) {
+          const input = u.rawInput || u.args || {};
+          if (Array.isArray(input.steps)) this.out({ type: 'todos', items: stepItems(input.steps) });
+          if (u.status === 'completed' || u.status === 'failed') this.stepsCalls.delete(u.toolCallId);
+        }
         if (u.status === 'completed' || u.status === 'failed') this.toolDone(u);
+        break;
+      }
+      case 'plan':
+        // ACP plan: the whole list again on every update, so the last one wins.
+        this.out({ type: 'todos', items: planItems(u.entries) });
         break;
       case 'available_commands_update':
         this.commands = (u.availableCommands || []).map((c) => ({
