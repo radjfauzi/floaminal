@@ -19,7 +19,11 @@
 //   user {text}                  a user message (history only)
 //   text {key, delta | text, plain?}   assistant text, streamed or whole
 //   status {text}                what the agent is doing right now
-//   tool {id, name, summary, input} / tool_result {id, error, output}
+//   tool {id, name, kind, summary, input} / tool_result {id, error, output}
+//                                kind: read | search | edit | exec | web | subagent |
+//                                todo | question | other. Claude maps tool names,
+//                                Antigravity maps the ACP tool kind. The transcript
+//                                groups consecutive tools between two texts by kind.
 //   permission {requestId, title, detail, options:[{id,label,kind,primary}]}
 //   mode {mode} / model_resolved {resolved} / commands {commands} / term_only {names}
 //   info {model, cwd} / title {title} / notice {text, error}

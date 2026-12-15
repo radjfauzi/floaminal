@@ -20,6 +20,32 @@
   // Event types replayed from an earlier conversation.
   const HISTORY_TYPES = ['user', 'text', 'tool', 'tool_result'];
 
+  // Group summary: "Reading 4 files, running 2 commands…" while live,
+  // "Read 4 files, ran 2 commands" when done. [live verb, done verb, noun, plural]
+  const KIND_PHRASE = {
+    read: ['Reading', 'Read', 'file', 'files'],
+    search: ['Running', 'Ran', 'search', 'searches'],
+    edit: ['Editing', 'Edited', 'file', 'files'],
+    exec: ['Running', 'Ran', 'command', 'commands'],
+    web: ['Fetching', 'Fetched', 'web page', 'web pages'],
+    subagent: ['Running', 'Ran', 'subagent', 'subagents'],
+    todo: ['Updating', 'Updated', 'task list', 'task lists'],
+    question: ['Asking', 'Asked', 'question', 'questions'],
+    other: ['Using', 'Used', 'tool', 'tools'],
+  };
+
+  function toolSummaryText(tools, live) {
+    const counts = new Map();
+    tools.forEach((t) => counts.set(t.kind, (counts.get(t.kind) || 0) + 1));
+    const parts = [];
+    counts.forEach((n, kind) => {
+      const [now, past, one, many] = KIND_PHRASE[kind] || KIND_PHRASE.other;
+      const verb = live ? now : past;
+      parts.push(`${parts.length ? verb.toLowerCase() : verb} ${n} ${n === 1 ? one : many}`);
+    });
+    return parts.join(', ') + (live ? '…' : '');
+  }
+
   class ChatTranscript {
     // refs: { messages, empty }
     // host: { tabId, answered() }  answered() runs after a permission card is answered
@@ -29,6 +55,7 @@
       this.hasContent = false;
       this.textBlocks = new Map();
       this.toolCards = new Map();
+      this.group = null; // open tool group
       this.openPermissions = new Map(); // close callback -> primary button
 
       this.working = el('div', 'working');
@@ -77,6 +104,7 @@
       this.closePermissions();
       this.textBlocks.clear();
       this.toolCards.clear();
+      this.group = null;
       [...this.ref.messages.children].forEach((c) => {
         if (c !== this.ref.empty && c !== this.working) c.remove();
       });
@@ -145,6 +173,7 @@
     }
 
     addUser(text) {
+      this.closeGroup();
       const row = el('div', 'msg user');
       row.appendChild(el('div', 'bubble', text));
       this.append(row);
@@ -153,6 +182,7 @@
     addNote(text, kind = '') { this.append(el('div', 'note ' + kind, text)); }
 
     text(ev) {
+      this.closeGroup();
       let b = this.textBlocks.get(ev.key);
       if (!b) {
         const row = el('div', 'msg assistant');
@@ -166,32 +196,88 @@
       this.scheduleRender(b);
     }
 
+    // ---- tool groups ------------------------------------------------------------
+    // Consecutive tools between two pieces of text share one row. The row is a
+    // <details>; each tool is a nested <details> line with two empty slots for
+    // later tickets: `.tool-extra` (diff of an edit) and `.tool-children`
+    // (a subagent's own tool rows).
     tool(ev) {
       if (this.toolCards.has(ev.id)) return;
-      const rootEl = el('details', 'tool running');
+      const group = this.group || this.openGroup();
+      const line = el('details', 'tool running');
       const summary = el('summary');
       summary.append(el('span', 'tool-state'), el('span', 'tool-name', ev.name), el('span', 'tool-arg', ev.summary || ''));
       const body = el('div', 'tool-body');
       body.appendChild(el('pre', 'tool-input', JSON.stringify(ev.input || {}, null, 2)));
-      rootEl.append(summary, body);
-      this.append(rootEl);
-      this.toolCards.set(ev.id, { root: rootEl, body });
+      const extra = el('div', 'tool-extra');
+      const children = el('div', 'tool-children');
+      line.append(summary, body, extra, children);
+      group.list.appendChild(line);
+      const card = { root: line, body, extra, children, group, kind: ev.kind || 'other', state: 'running' };
+      group.tools.push(card);
+      this.toolCards.set(ev.id, card);
+      this.updateGroup(group);
     }
 
     toolResult(ev) {
       const card = this.toolCards.get(ev.id);
       if (!card) return;
+      card.state = ev.error ? 'failed' : 'done';
       card.root.classList.remove('running');
-      card.root.classList.add(ev.error ? 'failed' : 'done');
-      let text = ev.output || '';
-      if (text.length > 4000) text = text.slice(0, 4000) + `\n… (${text.length - 4000} more characters)`;
-      if (text) card.body.appendChild(el('pre', 'tool-output', text));
+      card.root.classList.add(card.state);
+      if (ev.output) card.body.appendChild(this.outputBlock(ev.output));
+      this.updateGroup(card.group);
+    }
+
+    // Long output stays out of the way until asked for.
+    outputBlock(text) {
+      const LIMIT = 2000;
+      const box = el('div', 'tool-output-box');
+      const pre = el('pre', 'tool-output');
+      box.appendChild(pre);
+      if (text.length <= LIMIT) { pre.textContent = text; return box; }
+      pre.textContent = text.slice(0, LIMIT) + '\n…';
+      const btn = el('button', 'tool-more', `Show full output (${text.length - LIMIT} more characters)`);
+      btn.type = 'button';
+      btn.onclick = () => { pre.textContent = text; btn.remove(); };
+      box.appendChild(btn);
+      return box;
+    }
+
+    openGroup() {
+      const root = el('details', 'tool-group running');
+      const head = el('summary');
+      head.append(el('span', 'tool-state'), el('span', 'group-text'));
+      const list = el('div', 'tool-group-list');
+      root.append(head, list);
+      this.append(root);
+      this.group = { root, text: head.querySelector('.group-text'), list, tools: [], live: true };
+      return this.group;
+    }
+
+    // The group ends at the next text or user message, or when the turn ends.
+    closeGroup() {
+      const g = this.group;
+      if (!g) return;
+      this.group = null;
+      g.live = false;
+      g.tools.forEach((t) => {
+        if (t.state === 'running') { t.state = 'done'; t.root.classList.replace('running', 'done'); }
+      });
+      this.updateGroup(g);
+    }
+
+    updateGroup(g) {
+      const failed = g.tools.filter((t) => t.state === 'failed').length;
+      const running = g.live;
+      g.root.classList.toggle('running', running);
+      g.root.classList.toggle('failed', !running && failed > 0);
+      g.root.classList.toggle('done', !running && !failed);
+      g.text.textContent = toolSummaryText(g.tools, running) + (failed ? ` (${failed} failed)` : '');
     }
 
     // A turn that ended (or a replayed history) leaves no tool spinning.
-    finishTools() {
-      this.toolCards.forEach((c) => { if (c.root.classList.contains('running')) c.root.classList.replace('running', 'done'); });
-    }
+    finishTools() { this.closeGroup(); }
 
     permission(ev) {
       const card = el('div', 'permission');

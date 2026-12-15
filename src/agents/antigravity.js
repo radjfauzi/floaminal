@@ -28,6 +28,10 @@ function textOf(content) {
   return '';
 }
 
+// ACP ToolKind -> generic tool kind (see src/agents/index.js).
+const TOOL_KINDS = { read: 'read', search: 'search', edit: 'edit', delete: 'edit', move: 'edit', execute: 'exec', fetch: 'web' };
+const toolKind = (u) => TOOL_KINDS[u.kind] || 'other';
+
 function toolSummary(u) {
   const a = u.rawInput || u.args || {};
   return String(a.CommandLine || a.command || u.title || a.Path || a.path || '').split('\n')[0];
@@ -241,7 +245,7 @@ class AntigravityChat {
         if (!this.replaying) this.emit({ type: 'status', text: 'Thinking…' });
         break;
       case 'tool_call':
-        this.out({ type: 'tool', id: u.toolCallId, name: u.name || u.kind || 'tool', summary: toolSummary(u), input: u.rawInput || u.args || {} });
+        this.out({ type: 'tool', id: u.toolCallId, name: u.name || u.kind || 'tool', kind: toolKind(u), summary: toolSummary(u), input: u.rawInput || u.args || {} });
         if (u.status === 'completed' || u.status === 'failed') this.toolDone(u);
         else if (!this.replaying) this.emit({ type: 'status', text: `Running ${u.title || u.name || 'tool'}…` });
         break;
