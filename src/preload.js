@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const on = (channel, fn) => ipcRenderer.on(channel, (_e, ...args) => fn(...args));
 
@@ -50,6 +50,9 @@ contextBridge.exposeInMainWorld('api', {
   chatAnswer: (tabId, requestId, answers) => ipcRenderer.send('chat:answer', { tabId, requestId, answers }),
   chatControl: (tabId, action, value) => ipcRenderer.invoke('chat:control', { tabId, action, value }),
   onChatEvent: (fn) => on('chat:event', fn),
+  composerFiles: (tabId) => ipcRenderer.invoke('composer:files', tabId), // relative paths for the "@" menu
+  composerAttach: (tabId) => ipcRenderer.invoke('composer:attach', tabId), // native file dialog -> absolute paths
+  filePath: (file) => webUtils.getPathForFile(file), // dropped File -> absolute path
 
   // clipboard / links
   copy: (text) => ipcRenderer.send('clipboard:write', text),

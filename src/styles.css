@@ -724,8 +724,7 @@ kbd {
   color: var(--fg);
   font: inherit;
   line-height: 1.45;
-  max-height: 180px;
-  padding: 3px 6px 3px 0;
+  padding: 3px 6px 3px 0; /* max height is set from the panel size in chat-composer.js */
   min-width: 0;
 }
 .prompt::placeholder { color: var(--placeholder); }
@@ -808,7 +807,32 @@ kbd {
 .meter[data-level="high"] .meter-fill { stroke: var(--warn); }
 .meter[data-level="full"] .meter-fill { stroke: var(--danger-text); }
 
-/* "/" menu */
+/* Chips: attached files and long pastes */
+.chips { display: flex; flex-wrap: wrap; gap: 4px; padding-right: 6px; }
+.chip {
+  display: inline-flex; align-items: center; max-width: 100%;
+  background: var(--hover); border: 1px solid var(--border); border-radius: 6px;
+  font-size: 11px; color: var(--fg-soft);
+}
+.chip.open { border-color: var(--border-focus); }
+.chip button { background: none; border: none; color: inherit; font: inherit; cursor: pointer; padding: 2px 6px; }
+.chip-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip.file .chip-main { cursor: default; }
+.chip-x { color: var(--muted); padding: 2px 5px 2px 2px !important; }
+.chip button:hover { color: var(--fg); }
+.chip button:focus-visible { outline: 1px solid var(--border-focus); }
+.chip-view {
+  margin: 0 6px 0 0; flex: 0 0 auto; max-height: 25vh; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  background: var(--surface-code, var(--bg)); border: 1px solid var(--border); border-radius: 6px;
+  padding: 6px 8px; font: 11px/1.4 var(--font-mono); color: var(--fg-soft);
+}
+.chat.dropping::after {
+  content: 'Drop files to attach'; position: absolute; inset: 6px; z-index: 5; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  border: 2px dashed var(--accent); border-radius: 12px; background: rgba(26, 26, 26, .82); color: var(--fg);
+}
+
+/* "/" and "@" menu */
 .slash-menu {
   flex: 0 1 auto;
   max-height: 40%;
@@ -828,6 +852,7 @@ kbd {
 .slash-item.active { background: var(--hover-menu); }
 .slash-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .slash-name { font-family: var(--font-mono); color: var(--fg); white-space: nowrap; }
+.slash-file { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .slash-item.active .slash-name { color: var(--accent-soft); }
 .slash-arg {
   color: var(--muted);

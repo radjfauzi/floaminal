@@ -4,7 +4,7 @@
 // agent adapters (see src/agents/index.js), so it works the same for every agent.
 // This file only wires the three parts together and routes events to them:
 //   ChatTranscript  (chat-transcript.js)  the scrolling messages and cards
-//   ChatComposer    (chat-composer.js)    the message box, "/" menu and its keys
+//   ChatComposer    (chat-composer.js)    the message box, "/" and "@" menus, chips (chat-chips.js) and its keys
 //   ChatNav         (chat-nav.js)         find in chat, jump to latest
 //   ChatControls    (chat-controls.js)    mode, model, effort, context meter (composer footer)
 // Exposed as window.ChatView.
@@ -41,6 +41,8 @@
         submit: (text) => this.send(text),
         stop: () => this.stop(),
         cycleMode: () => this.controls.cycleMode(),
+        tabId: tab.id,
+        dir: () => this.tab.dir || cfg.cwd,
       });
       this.controls = new ChatControls(ref, {
         tabId: tab.id,
@@ -56,6 +58,7 @@
     start() { window.api.chatStart(this.tab.id); }
 
     dispose() {
+      this.composer.dispose();
       this.el.remove();
     }
 
