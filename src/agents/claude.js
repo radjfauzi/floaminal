@@ -152,6 +152,8 @@ function toolSummary(name, input = {}) {
 }
 
 function toolEvent(block) {
+  // The question card draws this one, not a tool row.
+  if (block.name === 'AskUserQuestion') return questionEvent(block.id, block.input, null);
   return {
     type: 'tool',
     id: block.id,
@@ -159,6 +161,16 @@ function toolEvent(block) {
     summary: String(toolSummary(block.name, block.input) || '').split('\n')[0],
     input: block.input || {},
   };
+}
+
+function questionEvent(id, input, requestId) {
+  const questions = ((input && input.questions) || []).map((q) => ({
+    question: String(q.question || ''),
+    header: String(q.header || ''),
+    multiSelect: !!q.multiSelect,
+    options: (q.options || []).map((o) => ({ label: String(o.label || ''), description: String(o.description || '') })),
+  }));
+  return { type: 'question', id, requestId, questions };
 }
 
 function suggestionLabel(s) {
@@ -204,8 +216,6 @@ class ClaudeChat {
       '--include-partial-messages',
       // Permission prompts come back to us as control_request/can_use_tool.
       '--permission-prompt-tool', 'stdio',
-      // Its interactive picker has no chat UI here; Claude asks in text instead.
-      '--disallowedTools', 'AskUserQuestion',
       ...(file ? ['--resume', sessionId] : ['--session-id', sessionId]),
     ];
     if (mode && mode !== 'default') args.push('--permission-mode', mode);
@@ -367,6 +377,10 @@ class ClaudeChat {
   permission(msg) {
     const req = msg.request;
     this.permissions.set(msg.request_id, req);
+    if (req.tool_name === 'AskUserQuestion') {
+      this.emit(questionEvent(req.tool_use_id, req.input, msg.request_id));
+      return;
+    }
     const options = [{ id: 'allow', label: 'Allow', kind: 'allow', primary: true }];
     (req.permission_suggestions || []).forEach((s, i) => {
       const label = suggestionLabel(s);
@@ -398,6 +412,19 @@ class ClaudeChat {
         if (s.type === 'setMode') this.emit({ type: 'mode', mode: s.mode });
       }
     }
+    this.write({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } });
+  }
+
+  // answers: { "<question text>": "<chosen label | typed text | labels joined by ', '>" }
+  // goes back as updatedInput.answers (verified against claude 2.1.347); null = the
+  // user skipped everything, which Claude reads as a denial with a reason.
+  respondQuestion(requestId, answers) {
+    const req = this.permissions.get(requestId);
+    if (!req) return;
+    this.permissions.delete(requestId);
+    const response = answers && Object.keys(answers).length
+      ? { behavior: 'allow', updatedInput: { ...(req.input || {}), answers } }
+      : { behavior: 'deny', message: 'The user skipped the question without answering.' };
     this.write({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } });
   }
 

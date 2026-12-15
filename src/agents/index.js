@@ -5,7 +5,7 @@
 //   configKeys { command, model, effort, mode }   keys in config.json
 //   Chat         class: new Chat({ command, cwd, env, sessionId, model, effort, mode,
 //                                  detectSince, onEvent, onExit })
-//                with start(), send(text), interrupt(), respondPermission(id, optionId),
+//                with start(), send(text), interrupt(), respondPermission(id, optionId), respondQuestion(id, answers) (Claude only),
 //                setModel(v), setEffort(v), setMode(id), stop()
 //   terminalArgs({ cwd, sessionId, model, effort, mode })  CLI args that continue
 //                the same conversation in the terminal view
@@ -20,6 +20,9 @@
 //   text {key, delta | text, plain?}   assistant text, streamed or whole
 //   status {text}                what the agent is doing right now
 //   tool {id, name, summary, input} / tool_result {id, error, output}
+//   question {id, requestId, questions:[{question, header, multiSelect, options:[{label, description}]}]}
+//                                 a question for the user; requestId is null in history. Answered
+//                                 through respondQuestion(requestId, {question: answer} | null)
 //   permission {requestId, title, detail, options:[{id,label,kind,primary}]}
 //   mode {mode} / model_resolved {resolved} / commands {commands} / term_only {names}
 //   info {model, cwd} / title {title} / notice {text, error}
