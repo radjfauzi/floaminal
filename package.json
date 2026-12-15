@@ -1,17 +1,17 @@
 {
-  "name": "floating-terminal",
+  "name": "floaminal",
   "version": "1.5.0",
-  "description": "Floating, always-on-top terminal that is hidden from screen capture/sharing. Runs Claude Code by default.",
+  "description": "Floaminal (Floating Agent Terminal): always-on-top terminal for AI agents, hidden from screen capture/sharing.",
   "main": "src/main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win nsis --x64"
   },
-  "author": "Floating Terminal",
+  "author": "Floaminal",
   "build": {
     "appId": "local.floating-terminal",
-    "productName": "Floating Terminal",
+    "productName": "Floaminal",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -36,8 +36,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Floating Terminal",
-      "artifactName": "FloatingTerminal-Setup-${version}.exe"
+      "shortcutName": "Floaminal",
+      "artifactName": "Floaminal-Setup-${version}.exe"
     }
   },
   "dependencies": {

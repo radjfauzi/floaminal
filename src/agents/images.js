@@ -27,7 +27,7 @@ function pruneOld(dir) {
 function saveTempImages(images, dir) {
   const list = Array.isArray(images) ? images.filter((i) => i && typeof i.data === 'string' && i.data) : [];
   if (!list.length) return [];
-  const root = dir || path.join(os.tmpdir(), 'floating-terminal-images');
+  const root = dir || path.join(os.tmpdir(), 'floaminal-images');
   fs.mkdirSync(root, { recursive: true });
   pruneOld(root);
   const stamp = Date.now();
