@@ -94,6 +94,84 @@ function cleanUserText(text) {
   return text;
 }
 
+// ---------------------------------------------------------------------------
+// Conversation list for the picker (Recent / search)
+// ---------------------------------------------------------------------------
+const LIST_LIMIT = 60;               // newest transcripts looked at per folder
+const READ_HEAD = 2 * 1024 * 1024;   // a huge transcript: its start (first message) ...
+const READ_TAIL = 1024 * 1024;       // ... and its end (latest title line)
+
+async function readCapped(file, size) {
+  if (size <= READ_HEAD + READ_TAIL) return fs.promises.readFile(file, 'utf8');
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const head = Buffer.alloc(READ_HEAD);
+    const tail = Buffer.alloc(READ_TAIL);
+    await fh.read(head, 0, READ_HEAD, 0);
+    await fh.read(tail, 0, READ_TAIL, size - READ_TAIL);
+    return `${head.toString('utf8')}\n${tail.toString('utf8')}`;
+  } finally { await fh.close(); }
+}
+
+// Title and first real message of one transcript, or null when it has no user
+// message (a session that was opened and never used).
+function summarize(text) {
+  let custom = '', ai = '', summary = '', first = '', command = '';
+  for (const line of text.split('\n')) {
+    // Transcripts carry very large request/attachment lines; only parse the ones that matter.
+    if (!(line.includes('"type":"user"') || line.includes('-title"') || line.includes('"type":"summary"'))) continue;
+    let j;
+    try { j = JSON.parse(line); } catch { continue; }
+    if (j.type === 'custom-title' && j.customTitle) custom = j.customTitle;
+    else if (j.type === 'ai-title' && j.aiTitle) ai = j.aiTitle;
+    else if (j.type === 'summary' && j.summary) summary = j.summary;
+    else if (j.type === 'user' && !first && !j.isSidechain && !j.isMeta && j.message) {
+      const c = j.message.content;
+      const parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((b) => b.type === 'text').map((b) => b.text) : [];
+      for (const raw of parts) {
+        const t = cleanUserText(raw || '');
+        if (!t || t.startsWith('<') || /^\[Request interrupted/.test(t)) continue;
+        // A bare slash command ("/clear") only counts when nothing better exists.
+        if (t.startsWith('/') && !/\s/.test(t.trim())) { if (!command) command = t.trim(); continue; }
+        first = t.trim();
+        break;
+      }
+    }
+  }
+  const msg = first || command;
+  if (!msg) return null;
+  const flat = msg.replace(/\s+/g, ' ');
+  return { title: custom || ai || summary || (flat.length > 80 ? `${flat.slice(0, 79)}…` : flat), firstMessage: flat.slice(0, 300) };
+}
+
+// Newest conversations of one folder: [{ id, title, firstMessage, updatedAt }].
+async function listSessions({ cwd }) {
+  let dir = projectDir(cwd);
+  try { await fs.promises.access(dir); } catch {
+    // The drive letter's case may differ from the one Claude Code used.
+    try {
+      const want = path.basename(dir).toLowerCase();
+      const hit = (await fs.promises.readdir(PROJECTS_DIR)).find((d) => d.toLowerCase() === want);
+      if (!hit) return [];
+      dir = path.join(PROJECTS_DIR, hit);
+    } catch { return []; }
+  }
+  const files = [];
+  for (const f of await fs.promises.readdir(dir)) {
+    if (!f.endsWith('.jsonl')) continue;
+    try { const st = await fs.promises.stat(path.join(dir, f)); files.push({ f, mtime: st.mtimeMs, size: st.size }); } catch { /* vanished */ }
+  }
+  files.sort((a, b) => b.mtime - a.mtime);
+  const out = [];
+  for (const { f, mtime, size } of files.slice(0, LIST_LIMIT)) {
+    try {
+      const s = summarize(await readCapped(path.join(dir, f), size));
+      if (s) out.push({ id: f.slice(0, -6), updatedAt: mtime, ...s });
+    } catch { /* unreadable: skip */ }
+  }
+  return out;
+}
+
 // Conversation history as chat events, so a resumed session shows what came before.
 function readHistory(file) {
   const events = [];
@@ -507,4 +585,5 @@ module.exports = {
   Chat: ClaudeChat,
   terminalArgs,
   detectSession,
+  listSessions,
 };

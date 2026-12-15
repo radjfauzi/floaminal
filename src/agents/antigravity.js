@@ -352,6 +352,77 @@ class AntigravityChat {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Conversation list for the picker (Recent / search)
+// ---------------------------------------------------------------------------
+// agy 1.5.x ignores the `cwd` param of session/list and returns every
+// conversation ({ sessionId, cwd, title, updatedAt }), with cwd as a file-URI
+// style path ("/C:/Users/me/My%20Project"). So the folder filter is ours.
+const normDir = (p) => {
+  let d = String(p || '');
+  try { d = decodeURIComponent(d); } catch { /* keep as is */ }
+  return d.replace(/^\/(?=[a-zA-Z]:)/, '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+};
+
+// A short-lived `agy acp` process: initialize, session/list, kill. Takes a few seconds.
+function listSessions({ command, cwd, env, timeoutMs = 20000 }) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(command, ['acp'], { cwd, env, windowsHide: true, shell: /\.(cmd|bat)$/i.test(command) });
+    let buf = '';
+    let nextId = 0;
+    const waiting = new Map();
+    const done = (err, value) => {
+      clearTimeout(timer);
+      try { proc.kill(); } catch { /* gone */ }
+      waiting.clear();
+      err ? reject(err) : resolve(value);
+    };
+    const timer = setTimeout(() => done(new Error('agy session/list timed out')), timeoutMs);
+    const request = (method, params) => new Promise((res, rej) => {
+      const id = ++nextId;
+      waiting.set(id, { res, rej });
+      proc.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    });
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', (chunk) => {
+      buf += chunk;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        let m;
+        try { m = JSON.parse(line); } catch { continue; }
+        const w = m.id != null && waiting.get(m.id);
+        if (!w) continue;
+        waiting.delete(m.id);
+        m.error ? w.rej(new Error(m.error.message || 'agy error')) : w.res(m.result);
+      }
+    });
+    proc.on('error', (err) => done(err));
+    proc.on('exit', () => done(new Error('agy exited')));
+    proc.stdin.on('error', () => {});
+
+    (async () => {
+      await request('initialize', {
+        protocolVersion: 1,
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      });
+      const all = [];
+      let cursor;
+      for (let page = 0; page < 5; page++) {
+        const r = await request('session/list', cursor ? { cwd, cursor } : { cwd });
+        all.push(...((r && r.sessions) || []));
+        cursor = r && r.nextCursor;
+        if (!cursor) break;
+      }
+      const want = normDir(cwd);
+      return all
+        .filter((s) => s.sessionId && normDir(s.cwd) === want)
+        .map((s) => ({ id: s.sessionId, title: s.title || '', updatedAt: Date.parse(s.updatedAt || 0) || 0 }));
+    })().then((v) => done(null, v), (e) => done(e));
+  });
+}
+
 function terminalArgs({ sessionId, mode }) {
   const args = sessionId ? ['--conversation', sessionId] : [];
   if (MODE_FLAGS[mode]) args.push('--mode', MODE_FLAGS[mode]);
@@ -368,4 +439,5 @@ module.exports = {
   Chat: AntigravityChat,
   terminalArgs,
   detectSession: null,      // done on chat start via session/list
+  listSessions,
 };

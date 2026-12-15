@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('api', {
   // new-tab picker
   pickerCached: () => ipcRenderer.invoke('picker:cached'),
   pickerRefresh: () => ipcRenderer.invoke('picker:refresh'),
+  historyList: (agent, folder) => ipcRenderer.invoke('history:list', { agent, folder }),
   chooseFolder: (current) => ipcRenderer.invoke('picker:choose-folder', current),
   openConfig: () => ipcRenderer.send('open-config'),
   onOpenPicker: (fn) => on('open-picker', fn),

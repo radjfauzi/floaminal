@@ -954,6 +954,20 @@ kbd {
 .pk-subitem.disabled { color: var(--muted); cursor: default; }
 .pk-reason { font-size: 10px; color: var(--muted); }
 .pk-empty { padding: 8px 8px 10px; color: var(--muted); font-size: 12px; }
+/* conversations: Recent and search results */
+[data-slot="recent"] { padding: 0 6px 4px; border-top: 1px solid #3a3936; }
+.pk-convo-head { display: flex; align-items: center; gap: 8px; }
+.pk-time { flex: 0 0 auto; color: var(--muted); font-size: 11px; }
+.pk-sub-title { color: var(--muted); }
+.pk-spinner {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid #5a5853;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: pk-spin .8s linear infinite;
+}
+@keyframes pk-spin { to { transform: rotate(360deg); } }
 .pk-footer {
   flex: 0 0 auto;
   text-align: left;
