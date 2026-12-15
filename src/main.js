@@ -12,10 +12,24 @@ const { createTabs } = require('./tabs');
 const { createCatalog } = require('./catalog');
 const { createSettings } = require('./settings');
 const { createComposerFiles } = require('./composer-files');
+const { migrateUserData, migrateRegistry } = require('./migrate');
 
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
+// userData is pinned to %APPDATA%\Floaminal for dev, unpacked and installed runs
+// alike (the package name alone would give the same folder in a different case).
+// The first start after the rename copies config.json / tabs.json / agent-meta.json
+// over from the old %APPDATA%\floating-terminal. A --user-data-dir test instance
+// keeps its own folder and migrates nothing.
+const TEST_PROFILE = app.commandLine.hasSwitch('user-data-dir');
+if (!TEST_PROFILE) {
+  const appData = app.getPath('appData');
+  const newDir = path.join(appData, 'Floaminal');
+  app.setPath('userData', newDir);
+  app.setPath('sessionData', newDir);
+  migrateUserData({ oldDir: path.join(appData, 'floating-terminal'), newDir, fs });
+}
 const CONFIG_PATH = path.join(app.getPath('userData'), 'config.json');
 
 const DEFAULTS = {
@@ -38,7 +52,7 @@ const DEFAULTS = {
   fontSize: 14,
   monochrome: false,                        // true = plain white text: programs are told not to use colour
   startWithWindows: false,                  // launch at Windows sign-in
-  explorerMenu: false,                      // "Open in Floating Terminal" on folders in Explorer
+  explorerMenu: false,                      // "Open in Floaminal" on folders in Explorer
   // Claude Code
   claudeCommand: 'claude',
   chatModel: '',                            // e.g. 'opus' / 'sonnet'; empty = Claude Code's default
@@ -112,8 +126,8 @@ const settings = createSettings({
 const tabs = createTabs({ app, getConfig: () => config, saveConfig, send: sendToWindow, catalog, onMeta: settings.recordMeta });
 createComposerFiles({ ipcMain, dialog, getWindow: () => win, dirOf: (id) => tabs.dirOf(id) });
 
-// A folder on the command line (Explorer's "Open in Floating Terminal", or
-// `FloatingTerminal.exe "C:\path"`) shows the window with the new-tab picker
+// A folder on the command line (Explorer's "Open in Floaminal", or
+// `Floaminal.exe "C:\path"`) shows the window with the new-tab picker
 // scoped to that folder; nothing is created until the user chooses.
 // An unpacked run passes the app folder too (`electron . <folder>`), so that
 // one is skipped; flags such as --user-data-dir are ignored.
@@ -192,7 +206,7 @@ function createWindow() {
     backgroundColor: '#1a1a1a',
     alwaysOnTop: config.alwaysOnTop && !OFFSCREEN_TEST,
     skipTaskbar: config.skipTaskbar,
-    title: 'Floating Terminal',
+    title: 'Floaminal',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -356,14 +370,14 @@ function applyLoginItem() {
 // admin). Points at the running exe, like the sign-in entry. On Windows 11 it
 // shows under "Show more options": the new menu only takes MSIX-packaged apps.
 const MENU_KEYS = [
-  'HKCU\\Software\\Classes\\Directory\\shell\\FloatingTerminal',
-  'HKCU\\Software\\Classes\\Directory\\Background\\shell\\FloatingTerminal',
+  'HKCU\\Software\\Classes\\Directory\\shell\\Floaminal',
+  'HKCU\\Software\\Classes\\Directory\\Background\\shell\\Floaminal',
 ];
 
 function reg(args) {
   return new Promise((resolve) => {
     execFile('reg.exe', args, { windowsHide: true }, (err) => {
-      if (err && args[0] !== 'delete') console.error('reg', args.join(' '), err.message);
+      if (err && args[0] === 'add') console.error('reg', args.join(' '), err.message);
       resolve(!err);
     });
   });
@@ -380,7 +394,7 @@ async function applyExplorerMenu(on) {
   // with Electron's logo, so it points at build/icon.ico instead.
   const icon = app.isPackaged ? process.execPath : path.join(app.getAppPath(), 'build', 'icon.ico');
   for (const key of MENU_KEYS) {
-    await reg(['add', key, '/ve', '/d', 'Open in Floating Terminal', '/f']);
+    await reg(['add', key, '/ve', '/d', 'Open in Floaminal', '/f']);
     await reg(['add', key, '/v', 'Icon', '/d', icon, '/f']);
     await reg(['add', `${key}\\command`, '/ve', '/d', `${target} "%V\\."`, '/f']);
   }
@@ -468,7 +482,7 @@ function buildTrayMenu() {
     { label: 'Always on top', type: 'checkbox', checked: config.alwaysOnTop, click: toggleAlwaysOnTop },
     { label: 'Monochrome (restarts terminals)', type: 'checkbox', checked: config.monochrome, click: toggleMonochrome },
     { label: 'Start with Windows', type: 'checkbox', checked: config.startWithWindows, click: toggleStartWithWindows },
-    { label: 'Add "Open in Floating Terminal" to Explorer', type: 'checkbox', checked: config.explorerMenu, click: toggleExplorerMenu },
+    { label: 'Add "Open in Floaminal" to Explorer', type: 'checkbox', checked: config.explorerMenu, click: toggleExplorerMenu },
     { label: 'Reset window position', click: () => { if (win) { win.setBounds(defaultBounds()); showWindow(); } } },
     { label: 'Agent settings…', click: () => { showWindow(); sendToWindow('open-settings'); } },
     { label: 'Open config file', click: () => shell.openPath(CONFIG_PATH) },
@@ -484,7 +498,7 @@ function openTab(spec) {
 
 function createTray() {
   tray = new Tray(makeTrayIcon());
-  tray.setToolTip('Floating Terminal');
+  tray.setToolTip('Floaminal');
   tray.on('click', toggleWindow);
   buildTrayMenu();
 }
@@ -504,11 +518,16 @@ app.whenReady().then(() => {
   // Keep the sign-in entry and the Explorer menu in sync with config.json, but
   // not for a test instance (--user-data-dir): those registry entries are
   // per user, so a test copy run from another folder would repoint them.
-  if (!app.commandLine.hasSwitch('user-data-dir')) {
-    applyLoginItem();
-    // Refresh the menu's exe path (e.g. after reinstalling elsewhere). Removing
-    // only happens from the tray toggle.
-    if (config.explorerMenu) applyExplorerMenu(true);
+  if (!TEST_PROFILE) {
+    (async () => {
+      // Old sign-in value and Explorer keys go first; the entries are then
+      // written again under the new names.
+      await migrateRegistry({ reg });
+      applyLoginItem();
+      // Refresh the menu's exe path (e.g. after reinstalling elsewhere). Removing
+      // only happens from the tray toggle.
+      if (config.explorerMenu) await applyExplorerMenu(true);
+    })();
   }
 
   const ok = globalShortcut.register(config.shortcut, toggleWindow);

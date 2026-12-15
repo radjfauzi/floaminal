@@ -1,6 +1,6 @@
-# Floating Terminal
+# Floaminal
 
-Terminal melayang (always-on-top) untuk Windows 10 2004+ / Windows 11 yang **tidak ikut tertangkap saat share screen / screenshot**. Secara default langsung menjalankan `claude` (Claude Code, pakai login subscription Anda).
+Floaminal adalah singkatan dari *Floating Agent Terminal*. Terminal melayang (always-on-top) untuk Windows 10 2004+ / Windows 11 yang **tidak ikut tertangkap saat share screen / screenshot**. Secara default langsung menjalankan `claude` (Claude Code, pakai login subscription Anda).
 
 ## Tab, agent, dan dua tampilan
 
@@ -59,14 +59,14 @@ Pertama kali sebuah agent dibuka di Terminal pada folder yang belum pernah dipak
 
 ## Membuka di folder project
 
-- **Klik kanan di Explorer → *Open in Floating Terminal*** (pada folder, atau area kosong di dalam folder). Aktifkan dulu lewat tray → *Add "Open in Floating Terminal" to Explorer*. Di Windows 11, menu ini ada di *Show more options* (atau `Shift`+klik kanan).
-- **Command line**: `"Floating Terminal.exe" "C:\path\project"`.
+- **Klik kanan di Explorer → *Open in Floaminal*** (pada folder, atau area kosong di dalam folder). Aktifkan dulu lewat tray → *Add "Open in Floaminal" to Explorer*. Di Windows 11, menu ini ada di *Show more options* (atau `Shift`+klik kanan).
+- **Command line**: `"Floaminal.exe" "C:\path\project"`.
 
 Keduanya menampilkan jendela dengan **pemilih tab baru** yang sudah diarahkan ke folder itu (juga saat aplikasi sudah berjalan). Tidak ada tab yang dibuat sampai Anda memilih (Chat · Claude, PowerShell, dst.); `Esc` membatalkan.
 
 ## Instalasi (untuk pengguna)
 
-Jalankan `FloatingTerminal-Setup-<versi>.exe`. Tidak perlu Node.js. Yang dibutuhkan hanya Claude Code (`claude`) yang sudah terpasang dan login dengan akun masing-masing. Antigravity CLI (`agy`) opsional.
+Jalankan `Floaminal-Setup-<versi>.exe`. Tidak perlu Node.js. Yang dibutuhkan hanya Claude Code (`claude`) yang sudah terpasang dan login dengan akun masing-masing. Antigravity CLI (`agy`) opsional.
 
 Installer belum ditandatangani (unsigned), jadi Windows SmartScreen mungkin menampilkan peringatan: klik **More info → Run anyway**.
 
@@ -82,7 +82,7 @@ npm install
 npm run dist
 ```
 
-Hasilnya ada di `dist\FloatingTerminal-Setup-<versi>.exe`. Naikkan `version` di `package.json` untuk rilis baru.
+Hasilnya ada di `dist\Floaminal-Setup-<versi>.exe`. Naikkan `version` di `package.json` untuk rilis baru.
 
 Aplikasi berjalan di system tray. Menjalankan lagi saat sudah terbuka hanya akan memunculkan jendelanya.
 
@@ -115,17 +115,17 @@ Jendela selalu muncul vertikal di kanan bawah layar (di atas taskbar). Tombol `�
 
 ## Konfigurasi
 
-File: `%APPDATA%\floating-terminal\config.json` (bisa dibuka dari menu tray → *Open config file*). Restart aplikasi setelah mengubah. Command, model, effort, mode tiap agent dan `terminalProfiles` lebih mudah diatur lewat panel **Agent settings…** (footer pemilih tab baru atau tray; `Ctrl+Enter` menyimpan, `Esc` menutup); perubahannya langsung berlaku untuk tab dan percakapan baru, tanpa restart (chat yang sedang berjalan tetap memakai nilai lamanya). Command yang tidak ditemukan di PATH ditandai tetapi tetap bisa disimpan.
+File: `%APPDATA%\Floaminal\config.json` (bisa dibuka dari menu tray → *Open config file*). Restart aplikasi setelah mengubah. Command, model, effort, mode tiap agent dan `terminalProfiles` lebih mudah diatur lewat panel **Agent settings…** (footer pemilih tab baru atau tray; `Ctrl+Enter` menyimpan, `Esc` menutup); perubahannya langsung berlaku untuk tab dan percakapan baru, tanpa restart (chat yang sedang berjalan tetap memakai nilai lamanya). Command yang tidak ditemukan di PATH ditandai tetapi tetap bisa disimpan.
 
 - `shortcut` — shortcut global (format Electron accelerator)
 - `hideFromCapture` — sembunyikan dari share screen (bisa di-toggle dari title bar / tray)
 - `monochrome` — teks terminal polos putih tanpa warna (default `false`). Paling mudah diganti dari menu tray → *Monochrome*; terminal yang terbuka langsung dimulai ulang (terminal agent melanjutkan percakapannya, shell biasa mulai baru).
 - `startWithWindows` — jalankan otomatis saat login Windows (default `false`; bisa di-toggle dari tray → *Start with Windows*)
-- `explorerMenu` — menu klik kanan *Open in Floating Terminal* di Explorer (default `false`; toggle dari tray). Menunjuk ke exe yang sedang dipakai saat diaktifkan (versi terinstal atau `launch.vbs`).
+- `explorerMenu` — menu klik kanan *Open in Floaminal* di Explorer (default `false`; toggle dari tray). Menunjuk ke exe yang sedang dipakai saat diaktifkan (versi terinstal atau `launch.vbs`).
 - `terminalProfiles` — profil terminal di pemilih tab baru: `[{ "name": "PowerShell", "command": "" }, { "name": "Command Prompt", "shell": "cmd.exe", "shellArgs": [], "command": "" }]`. `command` dijalankan saat start (kosong = shell biasa); `shell`/`shellArgs` opsional. Contoh: `{ "name": "Codex", "command": "codex" }`.
-- `startupTabs` — tab yang dibuka saat belum ada tab tersimpan (default `[{ "agent": "claude", "view": "chat" }]`). Tab yang sedang terbuka disimpan di `%APPDATA%\floating-terminal\tabs.json`.
+- `startupTabs` — tab yang dibuka saat belum ada tab tersimpan (default `[{ "agent": "claude", "view": "chat" }]`). Tab yang sedang terbuka disimpan di `%APPDATA%\Floaminal\tabs.json`.
 - Claude Code: `claudeCommand` (default `claude`; boleh path lengkap ke `claude.exe`/`claude.cmd`), `chatModel` (mis. `"opus"`, kosong = default), `chatEffort` (`low`…`max`, kosong = default model), `chatPermissionMode` (mode awal percakapan baru: `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`)
-- Gambar: tempel (Ctrl+V) gambar di kotak pesan untuk melampirkannya (chip "Image #n"). `inlineImages` (default `true`): gambar dikirim langsung ke agen; `false` = disimpan sebagai file sementara (`%TEMP%\floating-terminal-images`, dihapus setelah 24 jam) dan dilampirkan sebagai path
+- Gambar: tempel (Ctrl+V) gambar di kotak pesan untuk melampirkannya (chip "Image #n"). `inlineImages` (default `true`): gambar dikirim langsung ke agen; `false` = disimpan sebagai file sementara (`%TEMP%\floaminal-images`, dihapus setelah 24 jam) dan dilampirkan sebagai path
 - `agentCommands` — path/command agent yang hanya Terminal, mis. `{ "codex": "C:\\tools\\codex.cmd" }` (kosong = dicari di PATH)
 - Antigravity: `agyCommand` (default `agy`), `agyModel` (mis. `"gemini-4-neon"`), `agyEffort` (thinking level), `agyMode` (`default`, `accept-edits`, `auto`, `plan`)
 - `shell`, `shellArgs`, `cwd`, `fontFamily`, `fontSize`, `opacity`, `alwaysOnTop`, `skipTaskbar`

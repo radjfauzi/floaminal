@@ -40,7 +40,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     return runtimes.get(id);
   };
   const find = (id) => tabs.find((t) => t.id === id) || null;
-  // A tab opened on a folder (Explorer "Open in Floating Terminal", or a folder
+  // A tab opened on a folder (Explorer "Open in Floaminal", or a folder
   // passed on the command line) keeps that folder; other tabs use config.cwd.
   const isDir = (p) => { try { return !!p && fs.statSync(p).isDirectory(); } catch { return false; } };
   const defaultCwd = () => (isDir(config().cwd) ? config().cwd : os.homedir());
@@ -153,7 +153,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
 
   // ---- terminal ----------------------------------------------------------------
   function shellEnv() {
-    const env = { ...process.env, TERM_PROGRAM: 'floating-terminal' };
+    const env = { ...process.env, TERM_PROGRAM: 'floaminal' };
     // When this app is started from inside a Claude Code session (e.g. `npm
     // start` from a chat), that session's identity variables are inherited.
     // A child `claude` then thinks it is a sub-session: it turns transcript

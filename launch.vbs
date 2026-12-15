@@ -1,4 +1,4 @@
-' Launches Floating Terminal without a console window.
+' Launches Floaminal without a console window.
 Set fso = CreateObject("Scripting.FileSystemObject")
 dir = fso.GetParentFolderName(WScript.ScriptFullName)
 Set sh = CreateObject("WScript.Shell")

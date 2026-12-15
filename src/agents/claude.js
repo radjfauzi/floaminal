@@ -189,7 +189,7 @@ async function listSessions({ cwd }) {
 // transcript); the default is empty blocks. --settings takes a file path
 // without quoting trouble, which a JSON string would have through claude.cmd.
 function thinkingSettingsFile() {
-  const file = path.join(os.tmpdir(), 'floating-terminal-claude-settings.json');
+  const file = path.join(os.tmpdir(), 'floaminal-claude-settings.json');
   try { fs.writeFileSync(file, '{"showThinkingSummaries":true}'); } catch { /* the flag then points at a missing file; claude ignores it */ }
   return file;
 }
