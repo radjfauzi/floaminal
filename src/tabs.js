@@ -204,7 +204,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog }) {
     } else {
       const prefs = agentPrefs(t);
       if (!t.sessionId) t.sessionId = prefs.agent.newSessionId();
-      const agentArgs = prefs.agent.terminalArgs({ cwd: cwdOf(t), sessionId: t.sessionId, model: prefs.model, effort: prefs.effort, mode: prefs.mode, fork: t.fork });
+      const agentArgs = prefs.agent.terminalArgs({ cwd: cwdOf(t), sessionId: t.sessionId, model: prefs.model, effort: prefs.effort, mode: prefs.mode, fork: t.fork, command: prefs.command });
       startup = commandLine(shell, prefs.command, agentArgs);
       save();
     }

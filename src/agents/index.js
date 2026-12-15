@@ -9,7 +9,7 @@
 //                setModel(v), setEffort(v), setMode(id), stop()
 //                `images` is optional [{ mediaType, data }] (raw base64 without data: prefix);
 //                adapters send native image blocks when supported, else save temp files via agents/images.js.
-//   terminalArgs({ cwd, sessionId, model, effort, mode, fork })  CLI args that continue
+//   terminalArgs({ cwd, sessionId, model, effort, mode, fork, command })  CLI args that continue
 //                the same conversation in the terminal view
 //   forkAt       optional: 'any' (cut at any response) | 'last' (latest response only) | null
 //   fork({ cwd, sessionId, fork, chat, index, text })  optional; returns (or Promise of)

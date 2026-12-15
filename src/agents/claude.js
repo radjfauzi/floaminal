@@ -628,7 +628,7 @@ class ClaudeChat {
       '--settings', shell ? `"${thinkingSettingsFile()}"` : thinkingSettingsFile(),
       ...(file ? ['--resume', sessionId, ...(cut ? ['--resume-session-at', cut] : [])] : forkArgs(pending, sessionId) || ['--session-id', sessionId]),
     ];
-    if (mode && mode !== 'default') args.push('--permission-mode', mode);
+    args.push('--permission-mode', cliMode(mode, command));
     if (model) args.push('--model', model);
     if (effort) args.push('--effort', effort);
 
@@ -1046,10 +1046,33 @@ function rewind({ cwd, sessionId, fork: pending, rewind: rw, index, text }) {
   return { ...body, patch: { rewind: { at: hit.parentUuid, leaf: fileLeaf(file) } } };
 }
 
+// `--permission-mode` value for an app mode id. Without the flag an interactive
+// claude starts in whatever the account defaults to (auto on 2.1.347), not in
+// ask mode, so every mode is passed explicitly. The CLI renamed ask mode
+// "default" to "manual" (its --help lists "manual", not "default"); 2.1.347 still
+// accepts "default" as an alias. Use "manual" when this CLI's help lists it,
+// else "default" (older CLIs). The app keeps `default` as its own id.
+const manualSupport = new Map();
+function cliMode(mode, command) {
+  const m = mode || 'default';
+  if (m !== 'default') return m;
+  const cmd = command || 'claude';
+  if (!manualSupport.has(cmd)) {
+    let ok = false;
+    try {
+      const out = require('child_process').execFileSync(cmd, ['--help'], { encoding: 'utf8', timeout: 8000, windowsHide: true, shell: /\.(cmd|bat)$/i.test(cmd), stdio: ['ignore', 'pipe', 'ignore'] });
+      const i = out.indexOf('--permission-mode');
+      ok = i >= 0 && /"manual"/.test(out.slice(i, i + 400));
+    } catch { /* keep the old name */ }
+    manualSupport.set(cmd, ok);
+  }
+  return manualSupport.get(cmd) ? 'manual' : 'default';
+}
+
 // Interactive CLI command for the terminal view, continuing the same session.
-function terminalArgs({ cwd, sessionId, model, effort, mode, fork: forkSpec }) {
+function terminalArgs({ cwd, sessionId, model, effort, mode, fork: forkSpec, command }) {
   const args = transcriptPath(cwd, sessionId) ? ['--resume', sessionId] : forkArgs(forkSpec, sessionId) || ['--session-id', sessionId];
-  if (mode && mode !== 'default') args.push('--permission-mode', mode);
+  args.push('--permission-mode', cliMode(mode, command));
   if (model) args.push('--model', model);
   if (effort) args.push('--effort', effort);
   return args;
