@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('api', {
   chooseFolder: (current) => ipcRenderer.invoke('picker:choose-folder', current),
   openConfig: () => ipcRenderer.send('open-config'),
   onOpenPicker: (fn) => on('open-picker', fn),
+  onOpenPickerIn: (fn) => on('open-picker-in', fn), // folder from Explorer / argv
+  pickerReady: () => ipcRenderer.invoke('picker:ready'), // resolves to a folder queued before the renderer was up, or null
 
   // agent settings panel
   settingsGet: () => ipcRenderer.invoke('settings:get'),
