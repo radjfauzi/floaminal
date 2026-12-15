@@ -161,9 +161,11 @@
     root: $('picker'),
     anchor: $('tabbar'),
     onPick: (spec) => newTab(spec),
-    onSettings: () => { hidePicker(); window.api.openConfig(); },
+    onSettings: () => { hidePicker(); settings.open(); },
     onClose: () => hidePicker(),
   });
+  const settings = SettingsPanel.create({ root: $('settings'), onClose: () => focusCurrent() });
+  window.api.onOpenSettings(() => { hidePicker(); settings.open(); });
   const showPicker = () => picker.open();
   function hidePicker() {
     if (!picker.isOpen()) return;
@@ -249,7 +251,7 @@
       const id = order[Math.min(order.length, Number(e.key)) - 1];
       if (id) activate(id);
     }
-    else if (!chat || picker.isOpen()) { /* terminal keys are handled by xterm; the picker owns its keys */ }
+    else if (!chat || picker.isOpen() || settings.isOpen()) { /* terminal keys are handled by xterm; the picker owns its keys */ }
     else if (e.key === 'Escape' && chat.busy) { e.preventDefault(); chat.stop(); }
     else if (e.ctrlKey && key === 'n') { e.preventDefault(); chat.newChat(); }
     else if (e.ctrlKey && (key === '=' || key === '+')) { e.preventDefault(); ChatView.fontBigger(); }

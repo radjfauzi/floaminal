@@ -10,6 +10,7 @@ const os = require('os');
 const { execFile } = require('child_process');
 const { createTabs } = require('./tabs');
 const { createCatalog } = require('./catalog');
+const { createSettings } = require('./settings');
 
 // ---------------------------------------------------------------------------
 // Config
@@ -102,7 +103,11 @@ function sendToWindow(channel, ...args) {
 // detection finishes.
 const catalog = createCatalog({ getConfig: () => config });
 catalog.refresh().then(() => buildTrayMenu());
-const tabs = createTabs({ app, getConfig: () => config, saveConfig, send: sendToWindow, catalog });
+const settings = createSettings({
+  app, getConfig: () => config, saveConfig, catalog,
+  onChanged: () => buildTrayMenu(), // profiles and installed agents feed the tray's New tab menu
+});
+const tabs = createTabs({ app, getConfig: () => config, saveConfig, send: sendToWindow, catalog, onMeta: settings.recordMeta });
 
 // A folder on the command line (Explorer's "Open in Floating Terminal", or
 // `FloatingTerminal.exe "C:\path"`) opens a new plain terminal tab there.
@@ -441,6 +446,7 @@ function buildTrayMenu() {
     { label: 'Start with Windows', type: 'checkbox', checked: config.startWithWindows, click: toggleStartWithWindows },
     { label: 'Add "Open in Floating Terminal" to Explorer', type: 'checkbox', checked: config.explorerMenu, click: toggleExplorerMenu },
     { label: 'Reset window position', click: () => { if (win) { win.setBounds(defaultBounds()); showWindow(); } } },
+    { label: 'Agent settings…', click: () => { showWindow(); sendToWindow('open-settings'); } },
     { label: 'Open config file', click: () => shell.openPath(CONFIG_PATH) },
     { type: 'separator' },
     { label: 'Quit', click: quitApp },

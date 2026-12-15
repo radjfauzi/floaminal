@@ -81,7 +81,7 @@ Jendela selalu muncul vertikal di kanan bawah layar (di atas taskbar). Tombol `�
 
 ## Konfigurasi
 
-File: `%APPDATA%\floating-terminal\config.json` (bisa dibuka dari menu tray → *Open config file*). Restart aplikasi setelah mengubah.
+File: `%APPDATA%\floating-terminal\config.json` (bisa dibuka dari menu tray → *Open config file*). Restart aplikasi setelah mengubah. Command, model, effort, mode tiap agent dan `terminalProfiles` lebih mudah diatur lewat panel **Agent settings…** (footer menu ＋ atau tray); perubahannya langsung berlaku untuk tab dan percakapan baru, tanpa restart.
 
 - `shortcut` — shortcut global (format Electron accelerator)
 - `hideFromCapture` — sembunyikan dari share screen (bisa di-toggle dari title bar / tray)

@@ -23,6 +23,12 @@ contextBridge.exposeInMainWorld('api', {
   openConfig: () => ipcRenderer.send('open-config'),
   onOpenPicker: (fn) => on('open-picker', fn),
 
+  // agent settings panel
+  settingsGet: () => ipcRenderer.invoke('settings:get'),
+  settingsCheck: (command) => ipcRenderer.invoke('settings:check', command),
+  settingsSave: (data) => ipcRenderer.invoke('settings:save', data),
+  onOpenSettings: (fn) => on('open-settings', fn),
+
   // terminal (per tab)
   ptyStart: (tabId, cols, rows) => ipcRenderer.send('pty:start', { tabId, cols, rows }),
   ptyInput: (tabId, data) => ipcRenderer.send('pty:input', { tabId, data }),
