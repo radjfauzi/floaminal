@@ -23,6 +23,9 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { saveTempImages, withImagePaths } = require('./images');
+
+const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
 
@@ -92,6 +95,7 @@ function contentText(content) {
 
 // Slash commands typed in the terminal are stored as tagged text.
 function cleanUserText(text) {
+  if (typeof text !== 'string') return '';
   const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(text);
   if (name) {
     const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
@@ -135,7 +139,7 @@ function summarize(text) {
     else if (j.type === 'summary' && j.summary) summary = j.summary;
     else if (j.type === 'user' && !first && !j.isSidechain && !j.isMeta && j.message) {
       const c = j.message.content;
-      const parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((b) => b.type === 'text').map((b) => b.text) : [];
+      const parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text) : [];
       for (const raw of parts) {
         const t = cleanUserText(raw || '');
         if (!t || t.startsWith('<') || /^\[Request interrupted/.test(t)) continue;
@@ -144,6 +148,7 @@ function summarize(text) {
         first = t.trim();
         break;
       }
+      if (!first && Array.isArray(c) && c.some((b) => b && b.type === 'image')) first = '[Image]';
     }
   }
   const msg = first || command;
@@ -210,14 +215,22 @@ function linesToEvents(lines, parent, counter) {
         const t = cleanUserText(c);
         if (t && !t.startsWith('<')) events.push({ type: 'user', text: t });
       } else if (Array.isArray(c)) {
+        const texts = [];
+        const images = [];
         c.forEach((b) => {
+          if (!b) return;
           if (b.type === 'tool_result') {
             events.push(tagged({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output: contentText(b.content) }, parent));
           } else if (b.type === 'text' && !parent) {
             const t = cleanUserText(b.text);
-            if (t && !t.startsWith('<')) events.push({ type: 'user', text: t });
+            if (t && !t.startsWith('<')) texts.push(t);
+          } else if (b.type === 'image' && !parent && b.source && b.source.type === 'base64' && b.source.data) {
+            images.push({ mediaType: b.source.media_type || 'image/png', data: b.source.data });
           }
         });
+        if (!parent && (texts.length || images.length)) {
+          events.push({ type: 'user', text: texts.join('\n'), ...(images.length ? { images } : {}) });
+        }
       }
     } else if (j.type === 'assistant' && Array.isArray(c)) {
       if (!parent && j.message.usage && j.message.model !== '<synthetic>') usage = { used: usedTokens(j.message.usage), model: j.message.model };
@@ -352,7 +365,7 @@ function suggestionLabel(s) {
 // Session
 // ---------------------------------------------------------------------------
 class ClaudeChat {
-  // opts: { command, cwd, env, sessionId, model, effort, mode, onEvent, onExit }
+  // opts: { command, cwd, env, sessionId, model, effort, mode, tempImageDir, inlineImages, onEvent, onExit }
   constructor(opts) {
     this.opts = opts;
     this.emit = opts.onEvent;
@@ -363,6 +376,7 @@ class ClaudeChat {
     this.streamed = new Set();     // message ids whose text arrived as deltas
     this.currentMessages = new Map(); // parent tool id ('' = main agent) -> message id being streamed
     this.streamedThinking = new Set();
+    this.supportsImage = opts.inlineImages !== false;
   }
 
   get sessionId() { return this.opts.sessionId; }
@@ -638,8 +652,21 @@ class ClaudeChat {
     this.pending.clear();
   }
 
-  send(text) {
-    return this.write({ type: 'user', message: { role: 'user', content: text } });
+  send(text, images = []) {
+    const imgs = Array.isArray(images) ? images.filter((i) => i && i.data) : [];
+    if (!imgs.length) return this.write({ type: 'user', message: { role: 'user', content: text } });
+    const inline = [];
+    const fallback = [];
+    for (const img of imgs) {
+      const type = typeof img.mediaType === 'string' ? img.mediaType.toLowerCase() : '';
+      if (this.supportsImage && INLINE_IMAGE_TYPES.has(type)) inline.push({ mediaType: type, data: img.data });
+      else fallback.push(img);
+    }
+    const body = fallback.length ? withImagePaths(text, saveTempImages(fallback, this.opts.tempImageDir)) : text;
+    if (!inline.length) return this.write({ type: 'user', message: { role: 'user', content: body } });
+    const content = inline.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } }));
+    if (body) content.push({ type: 'text', text: body });
+    return this.write({ type: 'user', message: { role: 'user', content } });
   }
 
   interrupt() {
