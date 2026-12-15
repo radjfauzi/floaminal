@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
 const { createTabs } = require('./tabs');
+const { createCatalog } = require('./catalog');
 
 // ---------------------------------------------------------------------------
 // Config
@@ -96,7 +97,12 @@ function sendToWindow(channel, ...args) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
 }
 
-const tabs = createTabs({ app, getConfig: () => config, saveConfig, send: sendToWindow });
+// Installed agents are detected in the background and cached; the picker and the
+// tray read the cache, so neither waits. The tray menu is rebuilt when a
+// detection finishes.
+const catalog = createCatalog({ getConfig: () => config });
+catalog.refresh().then(() => buildTrayMenu());
+const tabs = createTabs({ app, getConfig: () => config, saveConfig, send: sendToWindow, catalog });
 
 // A folder on the command line (Explorer's "Open in Floating Terminal", or
 // `FloatingTerminal.exe "C:\path"`) opens a new plain terminal tab there.
@@ -292,6 +298,7 @@ ipcMain.handle('get-config', () => ({
 ipcMain.on('get-state', () => sendState());
 ipcMain.on('win:hide', () => hideWindow());
 ipcMain.on('win:quit', () => quitApp());
+ipcMain.on('open-config', () => shell.openPath(CONFIG_PATH));
 ipcMain.on('win:opacity', (_e, delta) => setOpacity(config.opacity + delta));
 ipcMain.on('win:toggle-capture', () => toggleCapture());
 ipcMain.on('win:toggle-top', () => toggleAlwaysOnTop());
@@ -413,8 +420,13 @@ function buildTrayMenu() {
     {
       label: 'New tab',
       submenu: [
-        ...tabs.agentList().map((a) => ({ label: `Chat · ${a.label}`, click: () => openTab({ agent: a.id, view: 'chat' }) })),
-        ...tabs.agentList().map((a) => ({ label: `Terminal · ${a.label}`, click: () => openTab({ agent: a.id, view: 'terminal' }) })),
+        { label: 'Choose…   (Ctrl+Shift+T)', click: () => { showWindow(); sendToWindow('open-picker'); } },
+        { type: 'separator' },
+        ...catalog.list().filter((a) => a.chat).map((a) => ({ label: `Chat · ${a.label}`, click: () => openTab({ agent: a.id, view: 'chat' }) })),
+        ...catalog.list().map((a) => ({
+          label: `Terminal · ${a.label}`,
+          click: () => openTab(a.chat ? { agent: a.id, view: 'terminal' } : { terminalAgent: a.id }),
+        })),
         { type: 'separator' },
         ...tabs.profiles().map((p) => ({ label: `Terminal · ${p.name}`, click: () => openTab({ profile: p.name }) })),
       ],

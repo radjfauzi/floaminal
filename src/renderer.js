@@ -143,8 +143,9 @@
   }
 
   async function newTab(spec) {
-    hideMenu();
+    hidePicker();
     const tab = await window.api.newTab(spec);
+    if (!tab) return;
     addEntry(tab);
     activate(tab.id);
   }
@@ -155,54 +156,22 @@
     activate(order[(i + step + order.length) % order.length]);
   }
 
-  // ---- "+" menu -------------------------------------------------------------------
-  const menu = $('new-menu');
-  const menuSpecs = [
-    { head: 'Chat' },
-    ...init.agents.map((a) => ({ label: `💬  ${a.label}`, spec: { agent: a.id, view: 'chat' } })),
-    { head: 'Terminal' },
-    ...init.agents.map((a) => ({ label: `▸  ${a.label}`, spec: { agent: a.id, view: 'terminal' } })),
-    ...init.profiles.map((p) => ({ label: `▸  ${p.name}`, spec: { profile: p.name } })),
-  ];
-  menu.replaceChildren(...menuSpecs.map((m) => {
-    if (m.head) {
-      const h = document.createElement('div');
-      h.className = 'menu-head';
-      h.textContent = m.head;
-      return h;
-    }
-    const b = document.createElement('button');
-    b.className = 'menu-item';
-    b.setAttribute('role', 'menuitem');
-    b.textContent = m.label;
-    b.addEventListener('click', () => newTab(m.spec));
-    return b;
-  }));
-  const menuButtons = () => [...menu.querySelectorAll('.menu-item')];
-
-  function showMenu() {
-    const r = $('tab-new').getBoundingClientRect();
-    menu.style.top = `${r.bottom + 2}px`;
-    menu.style.right = `${Math.max(4, window.innerWidth - r.right)}px`;
-    menu.hidden = false;
-    menuButtons()[0].focus();
-  }
-  function hideMenu() {
-    if (menu.hidden) return;
-    menu.hidden = true;
+  // ---- new-tab picker -----------------------------------------------------------
+  const picker = Picker.create({
+    root: $('picker'),
+    anchor: $('tabbar'),
+    onPick: (spec) => newTab(spec),
+    onSettings: () => { hidePicker(); window.api.openConfig(); },
+    onClose: () => hidePicker(),
+  });
+  const showPicker = () => picker.open();
+  function hidePicker() {
+    if (!picker.isOpen()) return;
+    picker.close();
     focusCurrent();
   }
-  $('tab-new').addEventListener('click', () => (menu.hidden ? showMenu() : hideMenu()));
-  menu.addEventListener('keydown', (e) => {
-    const items = menuButtons();
-    const i = items.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideMenu(); }
-  });
-  document.addEventListener('mousedown', (e) => {
-    if (!menu.hidden && !menu.contains(e.target) && e.target !== $('tab-new')) hideMenu();
-  });
+  $('tab-new').addEventListener('click', () => (picker.isOpen() ? hidePicker() : showPicker()));
+  window.api.onOpenPicker(showPicker);
 
   // ---- events from main ----------------------------------------------------------
   window.api.onPtyData((tabId, data) => {
@@ -272,7 +241,7 @@
     else if (e.ctrlKey && e.key === '`') { e.preventDefault(); toggleView(); }
     else if (e.ctrlKey && e.shiftKey && e.key === 'ArrowUp') { e.preventDefault(); window.api.opacity(0.05); }
     else if (e.ctrlKey && e.shiftKey && e.key === 'ArrowDown') { e.preventDefault(); window.api.opacity(-0.05); }
-    else if (e.ctrlKey && e.shiftKey && key === 't') { e.preventDefault(); showMenu(); }
+    else if (e.ctrlKey && e.shiftKey && key === 't') { e.preventDefault(); picker.isOpen() ? hidePicker() : showPicker(); }
     else if (e.ctrlKey && e.shiftKey && key === 'w') { e.preventDefault(); if (activeId) closeTab(activeId); }
     else if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); }
     else if (e.ctrlKey && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
@@ -280,7 +249,7 @@
       const id = order[Math.min(order.length, Number(e.key)) - 1];
       if (id) activate(id);
     }
-    else if (!chat) { /* terminal keys are handled by xterm */ }
+    else if (!chat || picker.isOpen()) { /* terminal keys are handled by xterm; the picker owns its keys */ }
     else if (e.key === 'Escape' && chat.busy) { e.preventDefault(); chat.stop(); }
     else if (e.ctrlKey && key === 'n') { e.preventDefault(); chat.newChat(); }
     else if (e.ctrlKey && (key === '=' || key === '+')) { e.preventDefault(); ChatView.fontBigger(); }

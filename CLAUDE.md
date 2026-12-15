@@ -36,6 +36,11 @@ Windows 10 2004+/11 terminal that floats always-on-top and is excluded from scre
 - **Env cleanup** (`SESSION_ENV` in tabs.js): when the app is launched from inside a Claude Code session, variables like `CLAUDE_CODE_CHILD_SESSION` / `CLAUDE_CODE_SESSION_ID` are inherited and a child interactive `claude` turns **transcript saving off**, breaking handover. They are stripped for every agent/terminal process; user config vars (e.g. `CLAUDE_CODE_USE_BEDROCK`) are kept.
 - Window-wide keys pass through xterm via `window.isAppKey` (renderer.js). Tab keys are `Ctrl+Shift+T/W` because Claude Code uses `Ctrl+T` in the terminal.
 
+## New-tab picker (src/picker.js, src/catalog.js)
+
+- `src/catalog.js` lists known agent CLIs (id, label, commands, logo path, chat adapter or none). `createCatalog().refresh()` finds installed ones asynchronously (PATH x PATHEXT; `claudeCommand` / `agyCommand` / `agentCommands.<id>` in config.json are used alone) and caches; the picker (IPC `picker:cached` then `picker:refresh`) and the tray read the cache. A Terminal-only agent opens as `{terminalAgent: id}`: a shell tab whose `command` main resolves (the renderer cannot set it).
+- Picker slots for later tickets: `data-slot="header"` (folder) and `data-slot="recent"`.
+
 ## Agents (src/agents/*.js)
 
 - Adapter contract and the generic chat event list are documented at the top of `src/agents/index.js`. `chat-view.js` only knows those events.
