@@ -151,8 +151,8 @@
     openFind() { this.nav.openFind(); }
     findOpen() { return this.nav.isFindOpen(); }
     closeFind() { this.nav.closeFind(); }
-    menuOpen() { return !this.composer.ref.slash.hidden; }
-    closeMenu() { this.composer.closeMenu(); }
+    menuOpen() { return !this.composer.ref.slash.hidden || this.controls.modeMenuOpen(); }
+    closeMenu() { this.composer.closeMenu(); this.controls.closeModeMenu(true); }
     cardFocused() {
       const a = document.activeElement;
       return !!(a && this.el.contains(a) && a.closest('.permission, .question:not(.answered)'));

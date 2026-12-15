@@ -911,8 +911,33 @@ kbd {
 .composer-foot .mode-btn { flex: 0 1 auto; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mode-btn.mode-acceptEdits, .mode-btn.mode-accept-edits { color: var(--mode-edits); }
 .mode-btn.mode-plan { color: var(--mode-plan); }
-.mode-btn.mode-auto { color: var(--warn); }
-.mode-btn.mode-bypassPermissions { color: var(--danger-text); }
+.mode-btn.mode-auto { color: var(--accent-text, var(--accent)); }
+.mode-btn.mode-bypassPermissions { color: var(--warn); }
+.composer-foot .mode-btn { display: inline-flex; align-items: center; gap: 4px; }
+.mode-btn svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.mode-btn .mode-label { overflow: hidden; text-overflow: ellipsis; }
+.mode-btn .chev { width: 10px; height: 10px; opacity: .6; }
+
+/* Mode menu: opens above the chip, appended to <body> (see ChatControls) */
+.mode-menu {
+  position: fixed; z-index: 60; min-width: 220px; padding: 4px;
+  background: var(--surface-input); border: 1px solid var(--border-strong); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .45);
+  display: flex; flex-direction: column; gap: 1px;
+}
+.mode-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px;
+  background: transparent; border: 0; border-radius: 5px; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+}
+.mode-item svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.mode-item .mi-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.mode-item .mi-hint { font-size: .85em; opacity: .8; }
+.mode-item .mi-dot { width: 6px; height: 6px; border-radius: 50%; background: transparent; flex: 0 0 auto; }
+.mode-item.current .mi-dot { background: currentColor; }
+.mode-item:hover, .mode-item:focus-visible { background: var(--hover-menu); outline: none; }
+.mode-item.danger { color: var(--warn); }
+.mode-item[aria-disabled] { opacity: .45; cursor: not-allowed; }
+.mode-item[aria-disabled]:hover { background: transparent; }
 
 /* Context meter */
 .meter { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; padding: 0 4px; color: var(--muted); cursor: default; }
