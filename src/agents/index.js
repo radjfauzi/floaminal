@@ -39,6 +39,11 @@
 //                                 a question for the user; requestId is null in history. Answered
 //                                 through respondQuestion(requestId, {question: answer} | null)
 //   permission {requestId, title, detail, options:[{id,label,kind,primary}]}
+//   todos {items:[{text, status, active?}]}   the agent's task list, always the whole list
+//                                (the last one wins, also in history). status: pending |
+//                                in_progress | completed; active = present-tense label
+//                                of the task while it runs. Claude: TaskCreate/TaskUpdate
+//                                (or TodoWrite); Antigravity: ACP `plan` or its update_steps tool.
 //   usage {used, size}           context window fill in tokens: what the next request
 //                                will carry, and the window size. Not sent while unknown.
 //   mode {mode} / model_resolved {resolved} / commands {commands} / term_only {names}

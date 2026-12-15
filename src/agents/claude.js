@@ -194,8 +194,9 @@ function readHistory(file) {
   const events = [];
   let usage = null; // last request of the transcript: { used, model }
   let lines;
-  try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return { events, usage }; }
+  try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return { events, usage, todos: new TodoTracker() }; }
   let n = 0;
+  const todos = new TodoTracker();
   for (const line of lines) {
     if (!line.trim()) continue;
     let j;
@@ -211,7 +212,9 @@ function readHistory(file) {
       } else if (Array.isArray(c)) {
         c.forEach((b) => {
           if (b.type === 'tool_result') {
-            events.push({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output: contentText(b.content) });
+            const output = contentText(b.content);
+            events.push({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output });
+            if (todos.result(b.tool_use_id, output, !!b.is_error)) events.push(todos.event());
           } else if (b.type === 'text') {
             const t = cleanUserText(b.text);
             if (t && !t.startsWith('<')) events.push({ type: 'user', text: t });
@@ -223,11 +226,79 @@ function readHistory(file) {
       c.forEach((b) => {
         if (b.type === 'text' && b.text) events.push({ type: 'text', key: `h${n++}`, text: b.text });
         else if (b.type === 'thinking' && b.thinking) events.push({ type: 'reasoning', key: `h${n++}`, text: b.thinking });
-        else if (b.type === 'tool_use') events.push(toolEvent(b));
+        else if (b.type === 'tool_use') {
+          events.push(toolEvent(b));
+          if (todos.use(b)) events.push(todos.event());
+        }
       });
     }
   }
-  return { events, usage };
+  return { events, usage, todos };
+}
+
+// ---------------------------------------------------------------------------
+// Todo list
+// ---------------------------------------------------------------------------
+// Probed with claude 2.1.347: the CLI plans with the Task* tools (TaskCreate
+// {subject, description, activeForm}, TaskUpdate {taskId, status pending |
+// in_progress | completed | deleted, subject?, activeForm?}); the old TodoWrite
+// {todos:[{content, status, activeForm}]} is no longer offered. A headless (-p)
+// run only has them with CLAUDE_CODE_ENABLE_TODO_TOOLS=1. Task ids are "1", "2"...
+// and the TaskCreate result names the id ("Task #1 created successfully"). The
+// tracker rebuilds the list from the tool calls, for a live run and a transcript.
+class TodoTracker {
+  constructor() { this.items = []; this.nextId = 1; this.creates = new Map(); }
+
+  // Applies a tool_use block; true when the visible list changed.
+  use(block) {
+    const input = block.input || {};
+    if (block.name === 'TodoWrite' && Array.isArray(input.todos)) {
+      this.items = input.todos.map((t, i) => ({ id: String(i + 1), text: t.content || t.activeForm || '', status: t.status || 'pending', active: t.activeForm || '' }));
+      return true;
+    }
+    if (block.name === 'TaskCreate') {
+      // A new plan after a finished one starts an empty list (ids keep counting).
+      if (this.items.length && this.items.every((t) => t.status === 'completed')) this.items = [];
+      const item = { id: String(this.nextId++), text: input.subject || '', status: 'pending', active: input.activeForm || '' };
+      this.items.push(item);
+      this.creates.set(block.id, item);
+      return true;
+    }
+    if (block.name === 'TaskUpdate') {
+      const i = this.items.findIndex((t) => t.id === String(input.taskId));
+      if (i < 0) return false;
+      if (input.status === 'deleted') { this.items.splice(i, 1); return true; }
+      const t = this.items[i];
+      if (input.status) t.status = input.status;
+      if (input.subject) t.text = input.subject;
+      if (input.activeForm) t.active = input.activeForm;
+      return true;
+    }
+    return false;
+  }
+
+  // Reconciles a TaskCreate id from its result, or drops the item if the call failed.
+  result(toolUseId, text, error = false) {
+    const item = this.creates.get(toolUseId);
+    if (!item) return false;
+    this.creates.delete(toolUseId);
+    if (error) {
+      const i = this.items.indexOf(item);
+      if (i < 0) return false;
+      this.items.splice(i, 1);
+      return true;
+    }
+    const m = /Task #(\d+)/.exec(text || '');
+    if (m && m[1] !== item.id) {
+      item.id = m[1];
+      this.nextId = Math.max(this.nextId, Number(m[1]) + 1);
+    }
+    return false;
+  }
+
+  event() {
+    return { type: 'todos', items: this.items.map((t) => ({ text: t.text, status: t.status, ...(t.active ? { active: t.active } : {}) })) };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -245,6 +316,8 @@ function toolSummary(name, input = {}) {
     case 'WebSearch': return input.query;
     case 'Task': case 'Agent': return input.description;
     case 'TodoWrite': return Array.isArray(input.todos) ? `${input.todos.length} items` : '';
+    case 'TaskCreate': return input.subject;
+    case 'TaskUpdate': return [input.taskId && `#${input.taskId}`, input.status || input.subject].filter(Boolean).join(' ');
     default: return Object.values(input).find((x) => typeof x === 'string') || '';
   }
 }
@@ -257,7 +330,7 @@ const TOOL_KINDS = {
   Bash: 'exec', PowerShell: 'exec',
   WebFetch: 'web', WebSearch: 'web',
   Task: 'subagent', Agent: 'subagent',
-  TodoWrite: 'todo',
+  TodoWrite: 'todo', TaskCreate: 'todo', TaskUpdate: 'todo', TaskGet: 'todo', TaskList: 'todo',
   AskUserQuestion: 'question',
 };
 const toolKind = (name) => TOOL_KINDS[name] || 'other';
@@ -327,6 +400,7 @@ class ClaudeChat {
     this.permissions = new Map();  // their request id -> can_use_tool request
     this.streamed = new Set();     // message ids whose text arrived as deltas
     this.streamedThinking = new Set();
+    this.todos = new TodoTracker();
     this.currentMessage = null;
   }
 
@@ -359,13 +433,15 @@ class ClaudeChat {
     if (file) {
       const history = readHistory(file);
       if (history.events.length) this.emit({ type: 'history', events: history.events });
+      this.todos = history.todos;
       const size = history.usage && contextWindows.get(history.usage.model);
       if (size) this.emit({ type: 'usage', used: history.usage.used, size });
     }
 
     // claude.exe (native installer) spawns directly; an npm install is a
     // claude.cmd shim, which Windows only runs through a shell.
-    const proc = spawn(command, args, { cwd, env, windowsHide: true, shell });
+    // Headless runs have no todo tools unless asked (see TodoTracker).
+    const proc = spawn(command, args, { cwd, env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ...env }, windowsHide: true, shell });
     this.proc = proc;
     proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', (chunk) => this.read(chunk));
@@ -479,6 +555,7 @@ class ClaudeChat {
         (m.content || []).forEach((block, i) => {
           if (block.type === 'tool_use') {
             this.emit(toolEvent(block));
+            if (this.todos.use(block)) this.emit(this.todos.event());
             this.emit({ type: 'status', text: `Running ${block.name}…` });
           } else if (block.type === 'thinking' && block.thinking && !this.streamedThinking.has(m.id)) {
             this.emit({ type: 'reasoning', key: `${m.id}:full${i}`, text: block.thinking });
@@ -495,7 +572,9 @@ class ClaudeChat {
         if (Array.isArray(content)) {
           content.forEach((b) => {
             if (b.type === 'tool_result') {
-              this.emit({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output: contentText(b.content) });
+              const output = contentText(b.content);
+              this.emit({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output });
+              if (this.todos.result(b.tool_use_id, output, !!b.is_error)) this.emit(this.todos.event());
             }
           });
         }
