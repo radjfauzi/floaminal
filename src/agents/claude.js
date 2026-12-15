@@ -27,12 +27,20 @@ const path = require('path');
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
 
 const MODES = [
-  { id: 'default', label: 'Ask', hint: 'Ask before edits and commands' },
+  { id: 'default', label: 'Ask for approval', hint: 'Ask before edits and commands' },
   { id: 'acceptEdits', label: 'Accept edits', hint: 'Edit files without asking' },
   { id: 'plan', label: 'Plan', hint: 'Read-only: plan before changing anything' },
-  { id: 'auto', label: 'Auto', hint: 'Claude decides what is safe to run' },
+  { id: 'auto', label: 'Approve for me', hint: 'Claude decides what is safe to run' },
 ];
 const EXTRA_MODES = [{ id: 'bypassPermissions', label: 'Bypass', hint: 'Never asks', hidden: true }];
+
+// Context used = what the next request carries: the input and cache tokens of
+// the last request. result.usage is summed over every request of a turn, so it
+// cannot be used; the last assistant message's usage is that one request.
+// The window size only comes with `result` (modelUsage[model].contextWindow),
+// so it is remembered per model for the rest of the run.
+const contextWindows = new Map();
+const usedTokens = (u) => (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
 
 // ---------------------------------------------------------------------------
 // Transcripts (~/.claude/projects/<encoded cwd>/<session id>.jsonl)
@@ -184,8 +192,9 @@ function thinkingSettingsFile() {
 // Conversation history as chat events, so a resumed session shows what came before.
 function readHistory(file) {
   const events = [];
+  let usage = null; // last request of the transcript: { used, model }
   let lines;
-  try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return events; }
+  try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return { events, usage }; }
   let n = 0;
   for (const line of lines) {
     if (!line.trim()) continue;
@@ -210,6 +219,7 @@ function readHistory(file) {
         });
       }
     } else if (j.type === 'assistant' && Array.isArray(c)) {
+      if (j.message.usage && j.message.model !== '<synthetic>') usage = { used: usedTokens(j.message.usage), model: j.message.model };
       c.forEach((b) => {
         if (b.type === 'text' && b.text) events.push({ type: 'text', key: `h${n++}`, text: b.text });
         else if (b.type === 'thinking' && b.thinking) events.push({ type: 'reasoning', key: `h${n++}`, text: b.thinking });
@@ -217,7 +227,7 @@ function readHistory(file) {
       });
     }
   }
-  return events;
+  return { events, usage };
 }
 
 // ---------------------------------------------------------------------------
@@ -348,7 +358,9 @@ class ClaudeChat {
     this.emit({ type: 'session', id: sessionId });
     if (file) {
       const history = readHistory(file);
-      if (history.length) this.emit({ type: 'history', events: history });
+      if (history.events.length) this.emit({ type: 'history', events: history.events });
+      const size = history.usage && contextWindows.get(history.usage.model);
+      if (size) this.emit({ type: 'usage', used: history.usage.used, size });
     }
 
     // claude.exe (native installer) spawns directly; an npm install is a
@@ -463,6 +475,7 @@ class ClaudeChat {
 
       case 'assistant': {
         const m = msg.message || {};
+        if (m.usage && m.model !== '<synthetic>') this.lastRequest = { used: usedTokens(m.usage), model: m.model };
         (m.content || []).forEach((block, i) => {
           if (block.type === 'tool_use') {
             this.emit(toolEvent(block));
@@ -496,6 +509,12 @@ class ClaudeChat {
 
       case 'result':
         this.permissions.clear();
+        Object.entries(msg.modelUsage || {}).forEach(([model, u]) => {
+          if (u.contextWindow) contextWindows.set(model, u.contextWindow);
+        });
+        if (this.lastRequest && contextWindows.get(this.lastRequest.model)) {
+          this.emit({ type: 'usage', used: this.lastRequest.used, size: contextWindows.get(this.lastRequest.model) });
+        }
         this.emit({ type: 'turn_end', error: msg.is_error ? (msg.result || `Error: ${msg.subtype}`) : null });
         break;
 

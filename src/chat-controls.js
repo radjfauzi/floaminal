@@ -1,16 +1,16 @@
 'use strict';
 
-// The bar above the transcript: session dot, model, effort, permission mode and
-// "+ New". It owns the model/mode lists the agent reported and what the user
-// picked; the agent is only reached through window.api.chatControl.
+// The controls in the composer footer: permission mode, model, effort and the
+// context meter. They own the model/mode lists the agent reported and what the
+// user picked; the agent is only reached through window.api.chatControl.
 // Exposed as window.ChatControls.
 
 (() => {
   const { option } = window.ChatDom;
 
   class ChatControls {
-    // refs: { status, model, effort, mode, new }
-    // host: { tabId, note(text, kind), focusPrompt(), newChat() }
+    // refs: { model, effort, mode, meter, 'meter-ring', 'meter-pct' }
+    // host: { tabId, note(text, kind), focusPrompt() }
     constructor(refs, host) {
       this.ref = refs;
       this.host = host;
@@ -19,21 +19,26 @@
       this.mode = 'default';
       this.effortHasAuto = true;
       this.typedSetting = null;
-      this.ready = false;
-      this.busy = false;
       this.bind();
     }
 
-    // ---- session dot ---------------------------------------------------------------
-    paintDot() {
-      this.ref.status.className = 'dot ' + (this.busy ? 'busy' : this.ready ? 'ready' : 'idle');
+    // ---- context meter -----------------------------------------------------------------
+    // Hidden until the agent reports a usage; the figure is an estimate from the
+    // last response, not a live count.
+    setUsage({ used, size }) {
+      const m = this.ref.meter;
+      if (!(size > 0) || !(used > 0)) { m.hidden = true; m.title = ''; return; }
+      const frac = Math.min(1, used / size);
+      const pct = Math.round(frac * 100);
+      const k = (n) => `${Math.round(n / 1000)}k`;
+      this.ref['meter-pct'].textContent = pct < 1 ? '<1%' : `${pct}%`;
+      const ring = this.ref['meter-ring'];
+      const c = 2 * Math.PI * 8;
+      ring.style.strokeDasharray = `${c * frac} ${c}`;
+      m.dataset.level = pct >= 95 ? 'full' : pct >= 80 ? 'high' : '';
+      m.title = `Context ${k(used)} of ${k(size)} tokens, ${pct}% used · estimated from the last response`;
+      m.hidden = false;
     }
-
-    setBusy(on) { this.busy = on; this.paintDot(); }
-
-    setReady(on) { this.ready = on; this.paintDot(); }
-
-    setSessionTitle(t) { this.ref.status.title = t; }
 
     // ---- model, effort, mode -----------------------------------------------------------
     currentModel() { return this.models.find((m) => m.value === this.ref.model.value) || null; }
@@ -84,7 +89,6 @@
       sel.title = `Model: ${(this.currentModel() || {}).description || want}`;
       this.fillEffort(meta.effort || '');
       this.showMode(meta.mode || 'default');
-      this.setReady(true);
     }
 
     async control(action, value, what) {
@@ -126,7 +130,6 @@
 
     bind() {
       const r = this.ref;
-      r.new.onclick = () => this.host.newChat();
       r.mode.addEventListener('click', () => { this.cycleMode(); this.host.focusPrompt(); });
       r.model.addEventListener('change', async () => {
         const m = this.currentModel();
@@ -142,6 +145,7 @@
       r.model.hidden = true;
       r.effort.hidden = true;
       r.mode.hidden = true;
+      r.meter.hidden = true;
     }
   }
 

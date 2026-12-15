@@ -17,7 +17,10 @@
 const { spawn } = require('child_process');
 
 const MODE_FLAGS = { 'accept-edits': 'accept-edits', auto: 'auto', plan: 'plan' };
-const MODE_LABELS = { default: 'Ask', 'accept-edits': 'Accept edits', auto: 'Auto', plan: 'Plan' };
+const MODE_LABELS = { default: 'Ask for approval', 'accept-edits': 'Accept edits', plan: 'Plan', auto: 'Approve for me' };
+// Shift+Tab order; modes agy adds later go after these.
+const MODE_ORDER = Object.keys(MODE_LABELS);
+const modeRank = (id) => { const i = MODE_ORDER.indexOf(id); return i < 0 ? MODE_ORDER.length : i; };
 
 function textOf(content) {
   if (!content) return '';
@@ -161,7 +164,8 @@ class AntigravityChat {
       model: modelOpt ? modelOpt.currentValue : '',
       effort: effortOpt ? effortOpt.currentValue : '',
       effortHasAuto: false,
-      modes: modes.map((m) => ({ id: m.id, label: MODE_LABELS[m.id] || m.name, hint: m.description || '' })),
+      modes: modes.slice().sort((a, b) => modeRank(a.id) - modeRank(b.id))
+        .map((m) => ({ id: m.id, label: MODE_LABELS[m.id] || m.name, hint: m.description || '' })),
       mode: currentMode,
       commands: this.commands || [],
     };
@@ -278,6 +282,11 @@ class AntigravityChat {
         break;
       case 'config_option_update':
         if (Array.isArray(u.configOptions)) this.configOptions = u.configOptions;
+        break;
+      case 'usage_update':
+        // {used, size} is already the context fill (verified with agy 1.5.30); it
+        // also arrives during session/load, so it is not part of the replayed history.
+        if (u.size) this.emit({ type: 'usage', used: u.used || 0, size: u.size });
         break;
       case 'session_info_update':
         if (u.title) this.emit({ type: 'title', title: u.title });

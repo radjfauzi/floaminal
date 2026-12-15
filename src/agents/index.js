@@ -39,6 +39,8 @@
 //                                 a question for the user; requestId is null in history. Answered
 //                                 through respondQuestion(requestId, {question: answer} | null)
 //   permission {requestId, title, detail, options:[{id,label,kind,primary}]}
+//   usage {used, size}           context window fill in tokens: what the next request
+//                                will carry, and the window size. Not sent while unknown.
 //   mode {mode} / model_resolved {resolved} / commands {commands} / term_only {names}
 //   info {model, cwd} / title {title} / notice {text, error}
 //   turn_end {error, stopped}
