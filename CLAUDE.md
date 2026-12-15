@@ -39,7 +39,9 @@ Windows 10 2004+/11 terminal that floats always-on-top and is excluded from scre
 ## New-tab picker (src/picker.js, src/catalog.js)
 
 - `src/catalog.js` lists known agent CLIs (id, label, commands, logo path, chat adapter or none). `createCatalog().refresh()` finds installed ones asynchronously (PATH x PATHEXT; `claudeCommand` / `agyCommand` / `agentCommands.<id>` in config.json are used alone) and caches; the picker (IPC `picker:cached` then `picker:refresh`) and the tray read the cache. A Terminal-only agent opens as `{terminalAgent: id}`: a shell tab whose `command` main resolves (the renderer cannot set it).
-- Picker slots for later tickets: `data-slot="header"` (folder) and `data-slot="recent"`.
+- Folder: the header button (`data-slot="header"`) shows the folder name (full path in tooltip); click -> IPC `picker:choose-folder` (native `dialog.showOpenDialog` in main.js) -> `setFolder()`, which fires `onFolder` (Recent should reload there). `picker.open({folder})` sets the start folder; the renderer passes the active tab's `dir`, and the picker data carries `defaultFolder` (config.cwd, else home) as fallback. `onPick` adds `cwd` to every spec, so all picker tabs store a folder. `Picker.current` is the newest instance (lets tests call `setFolder` without the dialog).
+- Tab label: `<name> · <folder>` only when the tab's folder differs from `config.cwd` (`sameDir` in tabs.js, case-insensitive); tabs without `cwd` use `config.cwd`.
+- Picker slot for a later ticket: `data-slot="recent"`.
 
 ## Agents (src/agents/*.js)
 

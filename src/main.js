@@ -2,7 +2,7 @@
 
 const {
   app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu,
-  nativeImage, clipboard, shell, screen,
+  nativeImage, clipboard, shell, screen, dialog,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -298,6 +298,12 @@ ipcMain.handle('get-config', () => ({
 ipcMain.on('get-state', () => sendState());
 ipcMain.on('win:hide', () => hideWindow());
 ipcMain.on('win:quit', () => quitApp());
+// Folder dialog for the picker header. Returns the chosen path or null.
+ipcMain.handle('picker:choose-folder', async (_e, current) => {
+  const opts = { properties: ['openDirectory'], defaultPath: typeof current === 'string' ? current : undefined };
+  const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
 ipcMain.on('open-config', () => shell.openPath(CONFIG_PATH));
 ipcMain.on('win:opacity', (_e, delta) => setOpacity(config.opacity + delta));
 ipcMain.on('win:toggle-capture', () => toggleCapture());

@@ -6,8 +6,10 @@
 // (src/catalog.js): the cached result is shown at once and replaced when the
 // background detection finishes, so opening never waits.
 //
-// Later tickets plug into the two slots in the markup: `data-slot="header"`
-// (folder header) and `data-slot="recent"` (Recent / matching conversations).
+// The header shows the folder the new tab will start in (default: the active
+// tab's folder); clicking it opens a folder dialog and re-scopes the picker.
+// `onPick` receives specs already carrying `cwd`. `data-slot="recent"` is left
+// for the Recent / conversations section, which should reload on `onFolder`.
 
 const Picker = (() => {
   const SVG = 'http://www.w3.org/2000/svg';
@@ -44,14 +46,21 @@ const Picker = (() => {
     return name.charAt(0).toUpperCase();
   };
 
-  function create({ root, anchor, onPick, onSettings, onClose }) {
+  function create({ root, anchor, onPick: pick, onSettings, onClose, onFolder }) {
     const state = {
       open: false, agents: [], profiles: [], loading: false,
       query: '', row: 0, profileIdx: 0, sub: false, subIdx: 0,
+      folder: '', defaultFolder: '',
     };
+    const onPick = (spec) => pick({ ...spec, cwd: state.folder || undefined });
 
     root.innerHTML = `
-      <div class="pk-slot" data-slot="header"></div>
+      <div class="pk-slot" data-slot="header">
+        <button class="pk-folder" type="button" aria-label="Folder for the new tab">
+          <svg class="pk-folder-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
+          <span class="pk-folder-name"></span>
+        </button>
+      </div>
       <input class="pk-search" type="text" spellcheck="false" autocomplete="off"
              placeholder="Search agents, tabs, conversations…" aria-label="Search">
       <div class="pk-body" role="listbox"></div>
@@ -60,6 +69,24 @@ const Picker = (() => {
     const input = root.querySelector('.pk-search');
     const body = root.querySelector('.pk-body');
     const footer = root.querySelector('.pk-footer');
+    const folderBtn = root.querySelector('.pk-folder');
+
+    // ---- folder -----------------------------------------------------------
+    const baseName = (p) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
+    function setFolder(p) {
+      if (!p) return;
+      const changed = p !== state.folder;
+      state.folder = p;
+      folderBtn.title = p;
+      folderBtn.querySelector('.pk-folder-name').textContent = baseName(p);
+      if (changed && onFolder) onFolder(p);
+    }
+    async function chooseFolder() {
+      const p = await window.api.chooseFolder(state.folder);
+      if (p) setFolder(p);
+      if (state.open) input.focus();
+    }
+    folderBtn.addEventListener('click', chooseFolder);
 
     // ---- model ------------------------------------------------------------
     const match = (q, ...texts) => !q || texts.some((t) => String(t).toLowerCase().includes(q));
@@ -219,6 +246,7 @@ const Picker = (() => {
       const list = rows();
       const cur = list[state.row];
       const stop = () => { e.preventDefault(); e.stopPropagation(); };
+      if (e.target === folderBtn && e.key !== 'Escape') return; // Enter / Space click the header
       if (e.key === 'Escape') { stop(); if (state.sub) { state.sub = false; render(); } else onClose(); }
       else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         stop();
@@ -260,7 +288,9 @@ const Picker = (() => {
       if (state.open) render();
     }
 
-    async function open() {
+    // `folder`: where new tabs start; without it the active tab's folder is
+    // used by the caller, and config.cwd / home when there is none.
+    async function open(opts = {}) {
       if (state.open) return;
       state.open = true;
       state.query = '';
@@ -270,7 +300,10 @@ const Picker = (() => {
       root.hidden = false;
       place();
       // Show the cached list immediately, then swap in the fresh detection.
-      setData(await window.api.pickerCached());
+      const cached = await window.api.pickerCached();
+      state.defaultFolder = cached.defaultFolder;
+      setFolder(opts.folder || state.defaultFolder);
+      setData(cached);
       state.row = Math.max(0, rows().findIndex((r) => r.kind === 'agent'));
       render();
       input.focus();
@@ -297,8 +330,10 @@ const Picker = (() => {
       if (state.open && !root.contains(e.target) && !anchor.contains(e.target) && e.target.id !== 'tab-new') onClose();
     });
 
-    return { open, close, isOpen: () => state.open };
+    return { open, close, isOpen: () => state.open, setFolder, folder: () => state.folder };
   }
 
-  return { create };
+  // `current` = the newest instance, so a test can drive setFolder() without the dialog.
+  const api = { create: (o) => (api.current = create(o)), current: null };
+  return api;
 })();

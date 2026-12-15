@@ -164,7 +164,8 @@
     onSettings: () => { hidePicker(); window.api.openConfig(); },
     onClose: () => hidePicker(),
   });
-  const showPicker = () => picker.open();
+  // New tabs start in the active tab's folder (tab.dir already falls back to config.cwd).
+  const showPicker = () => picker.open({ folder: active() ? active().tab.dir : undefined });
   function hidePicker() {
     if (!picker.isOpen()) return;
     picker.close();

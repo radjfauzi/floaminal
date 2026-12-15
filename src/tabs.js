@@ -41,10 +41,9 @@ function createTabs({ app, getConfig, saveConfig, send, catalog }) {
   // A tab opened on a folder (Explorer "Open in Floating Terminal", or a folder
   // passed on the command line) keeps that folder; other tabs use config.cwd.
   const isDir = (p) => { try { return !!p && fs.statSync(p).isDirectory(); } catch { return false; } };
-  const cwdOf = (t) => {
-    if (t && isDir(t.cwd)) return t.cwd;
-    return isDir(config().cwd) ? config().cwd : os.homedir();
-  };
+  const defaultCwd = () => (isDir(config().cwd) ? config().cwd : os.homedir());
+  const cwdOf = (t) => (t && isDir(t.cwd) ? t.cwd : defaultCwd());
+  const sameDir = (a, b) => path.resolve(a).replace(/[\\/]+$/, '').toLowerCase() === path.resolve(b).replace(/[\\/]+$/, '').toLowerCase();
 
   function profiles() {
     const list = Array.isArray(config().terminalProfiles) && config().terminalProfiles.length
@@ -111,8 +110,9 @@ function createTabs({ app, getConfig, saveConfig, send, catalog }) {
     return {
       ...t,
       dir,
-      // Folder tabs show the folder name, e.g. "PowerShell · my-project".
-      label: t.cwd ? `${name} · ${path.basename(dir) || dir}` : name,
+      // The folder name is added only when it differs from config.cwd,
+      // e.g. "PowerShell · my-project".
+      label: t.cwd && !sameDir(dir, defaultCwd()) ? `${name} · ${path.basename(dir) || dir}` : name,
       fullLabel: agent ? agent.label : t.profile,
     };
   }
@@ -341,6 +341,8 @@ function createTabs({ app, getConfig, saveConfig, send, catalog }) {
   const pickerData = () => ({
     agents: catalog.list().map(({ command, adapter, ...a }) => a),
     profiles: profiles().map((p) => ({ name: p.name })),
+    // Picker folder when the active tab has none: config.cwd, else home.
+    defaultFolder: defaultCwd(),
   });
   ipcMain.handle('picker:cached', () => pickerData());
   ipcMain.handle('picker:refresh', async () => { await catalog.refresh(); return pickerData(); });

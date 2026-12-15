@@ -615,6 +615,24 @@ kbd {
 }
 #picker[hidden] { display: none; }
 #picker .pk-slot:empty { display: none; }
+.pk-folder {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: calc(100% - 16px);
+  margin: 8px 8px 0;
+  padding: 5px 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pk-folder:hover, .pk-folder:focus-visible { background: #3a3632; border-color: #44423e; outline: none; }
+.pk-folder-icon { width: 14px; height: 14px; flex: 0 0 auto; color: var(--muted); }
+.pk-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pk-search {
   flex: 0 0 auto;
   margin: 8px 8px 4px;
