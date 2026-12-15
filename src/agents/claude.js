@@ -360,6 +360,12 @@ function subagentEvents(file) {
 // tool_result hang off the 1st tool_use, off the chain), so an off-chain line is
 // kept when everything between it and the chain is only tool_use / tool_result
 // (or attachment / system): an abandoned branch always holds a prompt or a text.
+// One more kept line: a childless off-chain human prompt hanging off the chain (directly or through side lines) whose
+// continuation on the chain is not a prompt. The CLI writes a prompt typed to reject a pending
+// tool permission that way (the chain goes on with a tool_result "doesn't want to
+// proceed", then the reply answers it). A rewound message's old line is dropped
+// because its continuation on the chain is the replacement prompt (or it has
+// children), and a prompt written twice as siblings keeps the on-chain copy only.
 // Lines without a uuid (titles, summaries) are kept. When the chain cannot be
 // followed to a root (a capped read of a huge file) every line is kept.
 const blocksOf = (j) => (j.message && Array.isArray(j.message.content) ? j.message.content : null);
@@ -371,6 +377,13 @@ function sideKind(j) {
   if (j.type === 'user') return c.every((b) => b && b.type === 'tool_result');
   return false;
 }
+
+const isPrompt = (j) => {
+  if (j.type !== 'user' || !j.message) return false;
+  const c = j.message.content;
+  const texts = typeof c === 'string' ? [c] : Array.isArray(c) ? (c.some((b) => b && b.type === 'tool_result') ? [] : c.filter((b) => b && b.type === 'text').map((b) => b.text || '')) : [];
+  return texts.length > 0 && !texts.some((t) => /^\[Request interrupted/.test(t));
+};
 
 function parseNodes(lines) {
   const nodes = new Map();   // uuid -> { j, i }
@@ -422,12 +435,41 @@ function branchLines(lines, untilUuid) {
     path.forEach((u) => side.set(u, ok));
     return ok;
   };
+  // Chain order, and which lines have children, for the childless-prompt rule.
+  const order = [];
+  const seen = new Set();
+  for (let u = start; u && !seen.has(u) && nodes.has(u); u = nodes.get(u).j.parentUuid || nodes.get(u).j.logicalParentUuid || null) { seen.add(u); order.push(u); }
+  order.reverse();
+  const pos = new Map(order.map((u, k) => [u, k]));
+  const hasChild = new Set();
+  nodes.forEach((n) => { if (n.j.parentUuid) hasChild.add(n.j.parentUuid); });
+  // The chain line a childless prompt hangs off (directly or through side lines).
+  const anchorOf = (j) => {
+    let u = j.parentUuid;
+    for (let hops = 0; u && !pos.has(u) && hops < 10000; hops++) {
+      const n = nodes.get(u);
+      if (!n || !sideKind(n.j)) return null;
+      u = n.j.parentUuid;
+    }
+    return pos.has(u) ? u : null;
+  };
+  const orphanPrompt = (j) => {
+    if (!isPrompt(j) || hasChild.has(j.uuid)) return false;
+    const anchor = anchorOf(j);
+    if (!anchor) return false;
+    for (let k = pos.get(anchor) + 1; k < order.length; k++) {
+      const next = nodes.get(order[k]).j;
+      if (next.type !== 'user' && next.type !== 'assistant') continue;
+      return !isPrompt(next);
+    }
+    return false;
+  };
   return lines.filter((l, i) => {
     const n = byIndex.get(i);
     if (!n) return true;
     const { j } = n;
     if (j.isSidechain || chain.has(j.uuid)) return true;
-    return (j.type === 'user' || j.type === 'assistant') && sideOk(j.uuid);
+    return (j.type === 'user' || j.type === 'assistant') && (sideOk(j.uuid) || orphanPrompt(j));
   });
 }
 
