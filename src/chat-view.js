@@ -46,7 +46,9 @@
         focusPrompt: () => this.composer.focus(),
         newChat: () => this.newChat(),
       });
-      this.composer.setPlaceholder(`Message ${tab.fullLabel}…  (Enter to send, Shift+Enter for a new line)`);
+      // Short enough for one line at the minimum width; a wrapped placeholder adds a scrollbar.
+      this.composer.setPlaceholder(`Message ${tab.fullLabel}…`);
+      ref.prompt.title = 'Enter to send, Shift+Enter for a new line';
     }
 
     // ---- lifecycle -----------------------------------------------------------

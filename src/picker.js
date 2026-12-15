@@ -23,11 +23,12 @@ const Picker = (() => {
 
   // Single-colour mark following the theme (currentColor); an agent without a
   // logo gets its initial in a rounded square.
-  function logo(agent) {
+  // `cls` lets the tab bar reuse it at another size.
+  function logo(agent, cls = 'pk-logo') {
     if (agent.logo) {
       const svg = document.createElementNS(SVG, 'svg');
       svg.setAttribute('viewBox', '0 0 24 24');
-      svg.setAttribute('class', 'pk-logo');
+      svg.setAttribute('class', cls);
       svg.setAttribute('aria-hidden', 'true');
       const path = document.createElementNS(SVG, 'path');
       path.setAttribute('d', agent.logo);
@@ -35,7 +36,7 @@ const Picker = (() => {
       svg.appendChild(path);
       return svg;
     }
-    const s = el('span', 'pk-logo pk-letter', (agent.shortLabel || agent.label || '?').charAt(0).toUpperCase());
+    const s = el('span', `${cls} pk-letter`, (agent.shortLabel || agent.label || '?').charAt(0).toUpperCase());
     s.setAttribute('aria-hidden', 'true');
     return s;
   }
@@ -334,6 +335,6 @@ const Picker = (() => {
   }
 
   // `current` = the newest instance, so a test can drive setFolder() without the dialog.
-  const api = { create: (o) => (api.current = create(o)), current: null };
+  const api = { create: (o) => (api.current = create(o)), current: null, logo };
   return api;
 })();
