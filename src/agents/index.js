@@ -11,6 +11,9 @@
 //                the same conversation in the terminal view
 //   detectSession(cwd, currentId, sinceMs) | null
 //   newSessionId()  id for a new conversation, or null if the agent assigns it
+//   listSessions({ command, cwd, env })  optional; Promise of the conversations of
+//                one folder, [{ id, title, updatedAt (ms), firstMessage? }], for the
+//                picker's Recent list and search (src/history.js caches it)
 //
 // Chat events sent to the renderer (onEvent):
 //   session {id}                 conversation id in use (save it on the tab)

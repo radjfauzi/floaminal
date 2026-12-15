@@ -17,6 +17,7 @@ const os = require('os');
 const path = require('path');
 const pty = require('@lydell/node-pty');
 const agents = require('./agents');
+const { createHistory } = require('./history');
 
 const SESSION_ENV = [
   'CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_AGENT_SDK_VERSION',
@@ -82,6 +83,8 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     save();
   }
 
+  const isSessionId = (v) => typeof v === 'string' && /^[\w.-]{4,100}$/.test(v);
+
   function makeTab(spec) {
     const id = crypto.randomUUID();
     const cwd = spec.cwd && isDir(spec.cwd) ? path.resolve(spec.cwd) : undefined;
@@ -97,7 +100,9 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       kind: 'agent',
       agent: agent.id,
       view: spec.view === 'terminal' ? 'terminal' : 'chat',
-      sessionId: agent.newSessionId(),
+      // A conversation chosen in the picker resumes with its own id and title.
+      sessionId: isSessionId(spec.sessionId) ? spec.sessionId : agent.newSessionId(),
+      sessionTitle: isSessionId(spec.sessionId) && typeof spec.sessionTitle === 'string' ? spec.sessionTitle.slice(0, 200) : undefined,
       mode: null,
       cwd,
     };
@@ -347,7 +352,15 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
   });
   ipcMain.handle('picker:cached', () => pickerData());
   ipcMain.handle('picker:refresh', async () => { await catalog.refresh(); return pickerData(); });
+  // Recent conversations of a folder; the picker asks once per agent.
+  const history = createHistory({ getConfig: config, env: shellEnv });
+  ipcMain.handle('history:list', (_e, { agent, folder }) => history.list(agent, folder));
   ipcMain.handle('tab:new', async (_e, spec) => {
+    // A conversation another tab already holds is never opened twice (one process per session).
+    if (spec && spec.agent && isSessionId(spec.sessionId)) {
+      const held = tabs.find((x) => x.kind === 'agent' && x.agent === spec.agent && x.sessionId === spec.sessionId);
+      if (held) { active = held.id; save(); return { ...publicTab(held), existing: true }; }
+    }
     if (spec && spec.terminalAgent && !catalog.get(spec.terminalAgent)) await catalog.refresh();
     const resolved = resolveSpec(spec);
     return resolved ? publicTab(addTab(resolved)) : null;

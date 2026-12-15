@@ -8,8 +8,15 @@
 //
 // The header shows the folder the new tab will start in (default: the active
 // tab's folder); clicking it opens a folder dialog and re-scopes the picker.
-// `onPick` receives specs already carrying `cwd`. `data-slot="recent"` is left
-// for the Recent / conversations section, which should reload on `onFolder`.
+// `onPick` receives specs already carrying `cwd`.
+//
+// Conversations (src/history.js): `data-slot="recent"` holds the 5 newest
+// conversations of the folder when the query is empty, and the matching ones
+// ("Conversations") when it is not. They load per agent in the background and
+// reload when the folder changes; the rest of the picker never waits for them.
+// With a query the results are grouped: Open tabs, Agents & terminals,
+// Conversations. `getTabs()` supplies the open tabs, `onActivateTab(id)`
+// switches to one.
 
 const Picker = (() => {
   const SVG = 'http://www.w3.org/2000/svg';
@@ -46,11 +53,12 @@ const Picker = (() => {
     return name.charAt(0).toUpperCase();
   };
 
-  function create({ root, anchor, onPick: pick, onSettings, onClose, onFolder }) {
+  function create({ root, anchor, onPick: pick, onSettings, onClose, onFolder, getTabs, onActivateTab }) {
     const state = {
       open: false, agents: [], profiles: [], loading: false,
       query: '', row: 0, profileIdx: 0, sub: false, subIdx: 0,
       folder: '', defaultFolder: '',
+      convos: {}, convoPending: 0,
     };
     const onPick = (spec) => pick({ ...spec, cwd: state.folder || undefined });
 
@@ -79,6 +87,7 @@ const Picker = (() => {
       state.folder = p;
       folderBtn.title = p;
       folderBtn.querySelector('.pk-folder-name').textContent = baseName(p);
+      if (changed && state.open) loadConvos();
       if (changed && onFolder) onFolder(p);
     }
     async function chooseFolder() {
@@ -89,22 +98,68 @@ const Picker = (() => {
     folderBtn.addEventListener('click', chooseFolder);
 
     // ---- model ------------------------------------------------------------
-    const match = (q, ...texts) => !q || texts.some((t) => String(t).toLowerCase().includes(q));
+    const match = (q, ...texts) => !q || texts.some((t) => String(t || '').toLowerCase().includes(q));
+    const agentById = (id) => state.agents.find((a) => a.id === id) || { id, label: id };
+    const RECENT_COUNT = 5;
+    const FOUND_COUNT = 8;
     function visible() {
       const q = state.query.trim().toLowerCase();
+      const all = Object.values(state.convos).flat().sort((a, b) => b.updatedAt - a.updatedAt);
       return {
+        q,
+        // Open tabs are offered by search only; Recent stands in for them otherwise.
+        tabs: q && getTabs ? getTabs().filter((t) => match(q, t.label, t.fullLabel, t.profile, t.sessionTitle, t.dir)) : [],
         profiles: state.profiles.filter((p) => match(q, p.name)),
         agents: state.agents.filter((a) => match(q, a.label, a.shortLabel, a.id)),
+        convos: (q ? all.filter((c) => match(q, c.title, c.firstMessage, agentById(c.agent).label)) : all).slice(0, q ? FOUND_COUNT : RECENT_COUNT),
       };
     }
-    // Navigable rows in order: the profile icons (one row), each agent, the footer.
+    // Navigable rows in order: open tabs, the profile icons (one row), each agent,
+    // conversations, the footer.
     function rows() {
       const v = visible();
       const r = [];
+      v.tabs.forEach((t) => r.push({ kind: 'tab', tab: t }));
       if (v.profiles.length) r.push({ kind: 'profiles', items: v.profiles });
       v.agents.forEach((a) => r.push({ kind: 'agent', agent: a }));
+      v.convos.forEach((c) => r.push({ kind: 'convo', convo: c }));
       r.push({ kind: 'footer' });
       return r;
+    }
+    const sessionSpec = (c) => ({ agent: c.agent, view: 'chat', sessionId: c.id, sessionTitle: c.title });
+
+    function ago(ms) {
+      const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+      if (m < 1) return 'just now';
+      if (m < 60) return `${m} min ago`;
+      const h = Math.round(m / 60);
+      if (h < 24) return `${h} h ago`;
+      const d = Math.round(h / 24);
+      if (d < 30) return `${d} d ago`;
+      return new Date(ms).toLocaleDateString();
+    }
+
+    // One request per chat agent so a quick listing (Claude) is not held up by a
+    // slow one (Antigravity starts a process). `seq` drops answers for a folder
+    // the picker has since left.
+    let loadSeq = 0;
+    function loadConvos() {
+      const seq = ++loadSeq;
+      const folder = state.folder;
+      const chatAgents = state.agents.filter((a) => a.chat);
+      state.convos = {};
+      state.convoPending = chatAgents.length;
+      chatAgents.forEach((a) => {
+        window.api.historyList(a.id, folder)
+          .then((items) => { if (seq === loadSeq) state.convos[a.id] = items; })
+          .catch(() => {})
+          .finally(() => {
+            if (seq !== loadSeq) return;
+            state.convoPending--;
+            if (state.open) render();
+          });
+      });
+      if (state.open) render();
     }
     const subItems = (a) => [
       { id: 'chat', label: 'Chat', enabled: a.chat, reason: a.chat ? '' : 'No chat yet' },
@@ -123,11 +178,38 @@ const Picker = (() => {
       if (cur.kind === 'profiles') state.profileIdx = Math.max(0, Math.min(state.profileIdx, cur.items.length - 1));
       body.replaceChildren();
       const v = visible();
+      const searching = !!v.q;
       let ri = 0;
+
+      if (v.tabs.length) {
+        const sec = el('div', 'pk-tabs');
+        sec.appendChild(el('div', 'pk-head', 'Open tabs'));
+        v.tabs.forEach((t) => {
+          const myRow = ri++;
+          const selected = state.row === myRow;
+          const row = el('div', 'pk-row');
+          row.setAttribute('role', 'option');
+          row.dataset.row = myRow;
+          row.dataset.tab = t.id;
+          if (selected) row.classList.add('selected');
+          row.setAttribute('aria-selected', selected ? 'true' : 'false');
+          row.appendChild(t.kind === 'agent' ? logo(agentById(t.agent)) : el('span', 'pk-logo pk-letter', '>_'));
+          const name = el('span', 'pk-name', t.label);
+          if (t.sessionTitle) name.appendChild(el('span', 'pk-sub-title', ` · ${t.sessionTitle}`));
+          row.appendChild(name);
+          row.appendChild(el('span', 'pk-tag', t.kind === 'agent' && t.view === 'chat' ? 'Chat' : 'Terminal'));
+          row.addEventListener('mouseenter', () => { if (state.row !== myRow) { state.row = myRow; state.sub = false; render(); } });
+          row.addEventListener('click', () => onActivateTab(t.id));
+          sec.appendChild(row);
+        });
+        body.appendChild(sec);
+      }
+
+      if (searching && (v.profiles.length || v.agents.length)) body.appendChild(el('div', 'pk-head', 'Agents & terminals'));
 
       if (v.profiles.length) {
         const sec = el('div', 'pk-profiles');
-        sec.appendChild(el('div', 'pk-head', 'Terminal'));
+        if (!searching) sec.appendChild(el('div', 'pk-head', 'Terminal'));
         const strip = el('div', 'pk-strip');
         const selected = cur.kind === 'profiles';
         const myRow = ri++;
@@ -153,7 +235,7 @@ const Picker = (() => {
       }
 
       const agentsSec = el('div', 'pk-agents');
-      agentsSec.appendChild(el('div', 'pk-head', 'Agents'));
+      if (!searching) agentsSec.appendChild(el('div', 'pk-head', 'Agents'));
       v.agents.forEach((a) => {
         const myRow = ri++;
         const selected = state.row === myRow;
@@ -210,7 +292,43 @@ const Picker = (() => {
           state.loading && !state.agents.length ? 'Looking for installed agents…'
             : q ? 'No agents match.' : 'No agent CLIs found on PATH.'));
       }
-      body.appendChild(agentsSec);
+      // With a query, "No agents match." would sit under other groups that do match.
+      const nothing = !v.tabs.length && !v.profiles.length && !v.agents.length && !v.convos.length && !state.convoPending;
+      if (!searching || v.agents.length || nothing) body.appendChild(agentsSec);
+
+      const recent = root.querySelector('[data-slot="recent"]');
+      recent.replaceChildren();
+      if (v.convos.length || state.convoPending || !searching) {
+        recent.appendChild(el('div', 'pk-head pk-convo-head', searching ? 'Conversations' : 'Recent'));
+        if (state.convoPending) {
+          const sp = el('span', 'pk-spinner');
+          sp.setAttribute('role', 'status');
+          sp.setAttribute('aria-label', 'Loading conversations');
+          recent.firstChild.appendChild(sp);
+        }
+        const heldBy = (c) => (getTabs ? getTabs().some((t) => t.kind === 'agent' && t.agent === c.agent && t.sessionId === c.id) : false);
+        v.convos.forEach((c) => {
+          const myRow = ri++;
+          const selected = state.row === myRow;
+          const row = el('div', 'pk-row pk-convo');
+          row.setAttribute('role', 'option');
+          row.dataset.row = myRow;
+          row.dataset.session = c.id;
+          if (selected) row.classList.add('selected');
+          row.setAttribute('aria-selected', selected ? 'true' : 'false');
+          row.title = [c.title, c.firstMessage && c.firstMessage !== c.title ? c.firstMessage : ''].filter(Boolean).join('\n');
+          row.appendChild(logo(agentById(c.agent)));
+          row.appendChild(el('span', 'pk-name', c.title || '(untitled)'));
+          if (heldBy(c)) row.appendChild(el('span', 'pk-tag', 'Open'));
+          row.appendChild(el('span', 'pk-time', ago(c.updatedAt)));
+          row.addEventListener('mouseenter', () => { if (state.row !== myRow) { state.row = myRow; state.sub = false; render(); } });
+          row.addEventListener('click', () => onPick(sessionSpec(c)));
+          recent.appendChild(row);
+        });
+        if (!v.convos.length && !state.convoPending && !searching) {
+          recent.appendChild(el('div', 'pk-empty', 'No conversations in this folder yet.'));
+        }
+      }
       footer.classList.toggle('selected', cur.kind === 'footer');
       footer.dataset.row = list.length - 1;
       scrollSelected();
@@ -227,6 +345,8 @@ const Picker = (() => {
       const cur = rows()[state.row];
       if (cur.kind === 'profiles') onPick({ profile: cur.items[state.profileIdx].name });
       else if (cur.kind === 'footer') onSettings();
+      else if (cur.kind === 'tab') onActivateTab(cur.tab.id);
+      else if (cur.kind === 'convo') onPick(sessionSpec(cur.convo));
       else if (state.sub) {
         const s = subItems(cur.agent)[state.subIdx];
         if (s && s.enabled) onPick(specFor(cur.agent, s.id));
@@ -237,8 +357,10 @@ const Picker = (() => {
       state.query = input.value;
       state.sub = false;
       const list = rows();
-      state.row = Math.max(0, list.findIndex((r) => r.kind === 'agent'));
-      if (list[state.row].kind !== 'agent') state.row = 0;
+      // Prefer the first agent (as before conversations existed), else the first result of any group.
+      let first = list.findIndex((r) => r.kind === 'agent');
+      if (first < 0) first = list.findIndex((r) => r.kind !== 'footer');
+      state.row = Math.max(0, first);
       render();
     });
 
@@ -305,13 +427,16 @@ const Picker = (() => {
       setFolder(opts.folder || state.defaultFolder);
       setData(cached);
       state.row = Math.max(0, rows().findIndex((r) => r.kind === 'agent'));
-      render();
+      loadConvos();
       input.focus();
       const mine = state;
       window.api.pickerRefresh().then((d) => {
         mine.loading = false;
         const before = state.agents.map((a) => a.id).join();
+        const chatBefore = state.agents.filter((a) => a.chat).map((a) => a.id).join();
         setData(d);
+        // Detection may add an agent that has conversations to list.
+        if (state.open && d.agents.filter((a) => a.chat).map((a) => a.id).join() !== chatBefore) loadConvos();
         if (state.open && d.agents.map((a) => a.id).join() !== before && !state.sub) {
           // keep the row on an agent after the list changed under the cursor
           if (rows()[state.row] && rows()[state.row].kind === 'footer') state.row = 0;

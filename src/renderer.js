@@ -146,7 +146,7 @@
     hidePicker();
     const tab = await window.api.newTab(spec);
     if (!tab) return;
-    addEntry(tab);
+    if (!entries.has(tab.id)) addEntry(tab);
     activate(tab.id);
   }
 
@@ -161,6 +161,9 @@
     root: $('picker'),
     anchor: $('tabbar'),
     onPick: (spec) => newTab(spec),
+    // Open tabs for the search results; picking one just activates it.
+    getTabs: () => order.map((id) => entries.get(id).tab),
+    onActivateTab: (id) => { hidePicker(); activate(id); },
     onSettings: () => { hidePicker(); settings.open(); },
     onClose: () => hidePicker(),
   });
