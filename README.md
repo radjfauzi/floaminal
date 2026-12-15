@@ -11,7 +11,7 @@ Setiap **tab** adalah satu percakapan dengan sebuah agent, atau satu terminal bi
 - **Agent yang terpasang** (Claude Code, Antigravity; dideteksi dari PATH, jadi yang tidak ada tidak muncul), masing-masing dengan pilihan **Chat** atau **Terminal**. Agent lain yang hanya bisa dibuka sebagai Terminal (Codex, Gemini CLI, Copilot CLI, dst.) ikut muncul jika terpasang.
 - **Recent**: 5 percakapan terbaru di folder yang dipilih (semua agent). Klik salah satu untuk melanjutkannya di Chat. Jika percakapan itu sudah terbuka di sebuah tab, tab itu yang diaktifkan (satu percakapan tidak pernah dipegang dua proses).
 - **Header folder**: nama folder tempat tab baru dimulai (path lengkap di tooltip). Klik untuk memilih folder lain; daftar Recent ikut berganti. Default-nya folder tab yang sedang aktif, jadi tab baru mewarisi folder tab aktif; tanpa tab aktif dipakai `cwd`.
-- **Agent settings…** di footer: lihat bagian Konfigurasi.
+- **Open config file** di footer: membuka `config.json` (lihat bagian Konfigurasi).
 
 Setiap tab dari pemilih menyimpan foldernya. Nama tab menjadi `<nama> · <folder>` bila foldernya berbeda dari `cwd` (mis. `PowerShell · my-project`), dan folder itu diingat saat aplikasi dibuka lagi.
 
@@ -115,7 +115,7 @@ Jendela selalu muncul vertikal di kanan bawah layar (di atas taskbar). Tombol `�
 
 ## Konfigurasi
 
-File: `%APPDATA%\Floaminal\config.json` (bisa dibuka dari menu tray → *Open config file*). Restart aplikasi setelah mengubah. Command, model, effort, mode tiap agent dan `terminalProfiles` lebih mudah diatur lewat panel **Agent settings…** (footer pemilih tab baru atau tray; `Ctrl+Enter` menyimpan, `Esc` menutup; setelah tersimpan tanpa peringatan panel menutup sendiri); perubahannya langsung berlaku untuk tab dan percakapan baru, tanpa restart (chat yang sedang berjalan tetap memakai nilai lamanya). Command yang tidak ditemukan di PATH ditandai tetapi tetap bisa disimpan (panel tetap terbuka dengan peringatannya).
+File: `%APPDATA%\Floaminal\config.json` (bisa dibuka dari menu tray → *Open config file*). Restart aplikasi setelah mengubah. Command tiap agent, model/effort/mode bawaan, dan `terminalProfiles` diatur langsung di file ini (footer pemilih tab baru → *Open config file*, atau menu tray).
 
 - `shortcut` — shortcut global (format Electron accelerator)
 - `hideFromCapture` — sembunyikan dari share screen (bisa di-toggle dari title bar / tray)

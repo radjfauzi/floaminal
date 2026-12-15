@@ -24,16 +24,12 @@ contextBridge.exposeInMainWorld('api', {
   pickerRefresh: () => ipcRenderer.invoke('picker:refresh'),
   historyList: (agent, folder) => ipcRenderer.invoke('history:list', { agent, folder }),
   chooseFolder: (current) => ipcRenderer.invoke('picker:choose-folder', current),
+  getAccent: () => ipcRenderer.invoke('accent:get'), // '#RRGGBB'
+  onAccent: (fn) => on('accent', fn),
   openConfig: () => ipcRenderer.send('open-config'),
   onOpenPicker: (fn) => on('open-picker', fn),
   onOpenPickerIn: (fn) => on('open-picker-in', fn), // folder from Explorer / argv
   pickerReady: () => ipcRenderer.invoke('picker:ready'), // resolves to a folder queued before the renderer was up, or null
-
-  // agent settings panel
-  settingsGet: () => ipcRenderer.invoke('settings:get'),
-  settingsCheck: (command) => ipcRenderer.invoke('settings:check', command),
-  settingsSave: (data) => ipcRenderer.invoke('settings:save', data),
-  onOpenSettings: (fn) => on('open-settings', fn),
 
   // terminal (per tab)
   ptyStart: (tabId, cols, rows) => ipcRenderer.send('pty:start', { tabId, cols, rows }),

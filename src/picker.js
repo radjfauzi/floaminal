@@ -54,7 +54,7 @@ const Picker = (() => {
     return name.charAt(0).toUpperCase();
   };
 
-  function create({ root, anchor, onPick: pick, onSettings, onClose, onFolder, getTabs, onActivateTab }) {
+  function create({ root, anchor, onPick: pick, onOpenConfig, onClose, onFolder, getTabs, onActivateTab }) {
     const state = {
       open: false, agents: [], profiles: [], loading: false,
       query: '', row: 0, profileIdx: 0, sub: false, subIdx: 0,
@@ -74,7 +74,7 @@ const Picker = (() => {
              placeholder="Search agents, tabs, conversations…" aria-label="Search">
       <div class="pk-body" role="listbox"></div>
       <div class="pk-slot" data-slot="recent"></div>
-      <button class="pk-footer" tabindex="-1">Agent settings…</button>`;
+      <button class="pk-footer" tabindex="-1">Open config file</button>`;
     const input = root.querySelector('.pk-search');
     const body = root.querySelector('.pk-body');
     const footer = root.querySelector('.pk-footer');
@@ -345,7 +345,7 @@ const Picker = (() => {
     function activate() {
       const cur = rows()[state.row];
       if (cur.kind === 'profiles') onPick({ profile: cur.items[state.profileIdx].name });
-      else if (cur.kind === 'footer') onSettings();
+      else if (cur.kind === 'footer') onOpenConfig();
       else if (cur.kind === 'tab') onActivateTab(cur.tab.id);
       else if (cur.kind === 'convo') onPick(sessionSpec(cur.convo));
       else if (state.sub) {
@@ -393,7 +393,7 @@ const Picker = (() => {
         stop(); state.profileIdx = Math.max(0, state.profileIdx - 1); render();
       } else if (e.key === 'Enter') { stop(); activate(); }
     });
-    footer.addEventListener('click', () => onSettings());
+    footer.addEventListener('click', () => onOpenConfig());
     footer.addEventListener('mouseenter', () => {
       if (state.row === rows().length - 1) return;
       state.row = rows().length - 1; state.sub = false; render();
