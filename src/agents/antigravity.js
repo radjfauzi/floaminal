@@ -15,6 +15,7 @@
 // `agy --conversation <id>`.
 
 const { spawn } = require('child_process');
+const { saveTempImages, withImagePaths } = require('./images');
 
 const MODE_FLAGS = { 'accept-edits': 'accept-edits', auto: 'auto', plan: 'plan' };
 const MODE_LABELS = { default: 'Ask for approval', 'accept-edits': 'Accept edits', plan: 'Plan', auto: 'Approve for me' };
@@ -29,6 +30,16 @@ function textOf(content) {
   if (content.type === 'content') return textOf(content.content);
   if (content.type === 'diff') return '';
   return '';
+}
+
+function imagesOf(content) {
+  if (!content) return [];
+  if (Array.isArray(content)) return content.flatMap(imagesOf);
+  if (content.type === 'image' && content.data) {
+    return [{ mediaType: content.mimeType || content.media_type || 'image/png', data: content.data }];
+  }
+  if (content.type === 'content') return imagesOf(content.content);
+  return [];
 }
 
 // ACP ToolKind -> generic tool kind (see src/agents/index.js).
@@ -62,7 +73,7 @@ function toolSummary(u) {
 }
 
 class AntigravityChat {
-  // opts: { command, cwd, env, sessionId, model, effort, mode, detectSince, onEvent, onExit }
+  // opts: { command, cwd, env, sessionId, model, effort, mode, detectSince, tempImageDir, inlineImages, onEvent, onExit }
   constructor(opts) {
     this.opts = opts;
     this.emit = opts.onEvent;
@@ -75,10 +86,12 @@ class AntigravityChat {
     this.ready = null;             // resolves once a session exists
     this.replaying = false;
     this.userBuf = '';
+    this.userImages = [];
     this.textSeq = 0;
     this.thoughtSeq = 0;
     this.lastKind = null;
     this.configOptions = [];
+    this.supportsImage = false;
     this.stepsCalls = new Set();
   }
 
@@ -117,6 +130,7 @@ class AntigravityChat {
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     });
     const caps = (init && init.agentCapabilities) || {};
+    this.supportsImage = this.opts.inlineImages !== false && !!(caps.promptCapabilities && caps.promptCapabilities.image);
 
     // The terminal view may have moved on to another conversation (agy ignores `cwd`
     // in session/list, so filter to this folder here too).
@@ -260,9 +274,10 @@ class AntigravityChat {
   }
 
   flushUser() {
-    if (!this.userBuf) return;
-    this.out({ type: 'user', text: this.userBuf });
+    if (!this.userBuf && !this.userImages.length) return;
+    this.out({ type: 'user', text: this.userBuf, ...(this.userImages.length ? { images: this.userImages } : {}) });
     this.userBuf = '';
+    this.userImages = [];
   }
 
   update(u) {
@@ -270,7 +285,10 @@ class AntigravityChat {
     if (kind !== 'user_message_chunk') this.flushUser();
     switch (kind) {
       case 'user_message_chunk':
-        if (this.replaying) this.userBuf += textOf(u.content);
+        if (this.replaying) {
+          this.userBuf += textOf(u.content);
+          this.userImages.push(...imagesOf(u.content));
+        }
         break;
       case 'agent_message_chunk':
         if (this.lastKind !== 'agent_message_chunk') this.textSeq++;
@@ -374,10 +392,27 @@ class AntigravityChat {
   }
 
   // ---- actions -------------------------------------------------------------
-  send(text) {
+  send(text, images = []) {
+    const imgs = Array.isArray(images) ? images.filter((i) => i && i.data) : [];
+    const sendWithFallback = (list) => {
+      const paths = saveTempImages(list, this.opts.tempImageDir);
+      return this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: withImagePaths(text, paths) }] });
+    };
     this.ready.then(() => {
       this.lastKind = null;
-      return this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text }] });
+      if (!imgs.length) {
+        return this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text }] });
+      }
+      if (!this.supportsImage) return sendWithFallback(imgs);
+      const prompt = imgs.map((i) => ({ type: 'image', data: i.data, mimeType: i.mediaType || 'image/png' }));
+      if (text) prompt.push({ type: 'text', text });
+      return this.request('session/prompt', { sessionId: this.sessionId, prompt }).catch((err) => {
+        if (this.proc && /image|unsupported/i.test(err.message || '')) {
+          this.supportsImage = false;
+          return sendWithFallback(imgs);
+        }
+        throw err;
+      });
     }).then((r) => {
       this.cancelPermissions();
       this.emit({ type: 'turn_end', stopped: r.stopReason === 'cancelled', error: null });

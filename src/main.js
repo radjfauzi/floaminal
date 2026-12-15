@@ -43,6 +43,7 @@ const DEFAULTS = {
   claudeCommand: 'claude',
   chatModel: '',                            // e.g. 'opus' / 'sonnet'; empty = Claude Code's default
   chatEffort: '',                           // low | medium | high | xhigh | max; empty = model default
+  inlineImages: true,                       // pasted images go to the agent as image blocks; false = saved as temp files and attached as paths
   chatPermissionMode: 'default',            // mode new conversations start in: default (ask) | acceptEdits | plan | auto | bypassPermissions
   // Antigravity
   agyCommand: 'agy',

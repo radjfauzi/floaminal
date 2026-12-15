@@ -4,9 +4,11 @@
 //   id, label, shortLabel, defaultCommand
 //   configKeys { command, model, effort, mode }   keys in config.json
 //   Chat         class: new Chat({ command, cwd, env, sessionId, fork, ignoreSessions, model, effort, mode,
-//                                  detectSince, onEvent, onExit })
-//                with start(), send(text), interrupt(), respondPermission(id, optionId), respondQuestion(id, answers) (Claude only),
+//                                  detectSince, tempImageDir, inlineImages, onEvent, onExit })
+//                with start(), send(text, images?), interrupt(), respondPermission(id, optionId), respondQuestion(id, answers) (Claude only),
 //                setModel(v), setEffort(v), setMode(id), stop()
+//                `images` is optional [{ mediaType, data }] (raw base64 without data: prefix);
+//                adapters send native image blocks when supported, else save temp files via agents/images.js.
 //   terminalArgs({ cwd, sessionId, model, effort, mode, fork })  CLI args that continue
 //                the same conversation in the terminal view
 //   forkAt       optional: 'any' (cut at any response) | 'last' (latest response only) | null
@@ -22,7 +24,7 @@
 //   session {id}                 conversation id in use (save it on the tab)
 //   meta {models, model, effort, modes, mode, commands}
 //   history {events}             earlier conversation, rendered without animation
-//   user {text}                  a user message (history only)
+//   user {text, images?}         a user message (history only); optional images [{ mediaType, data }]
 //   text {key, delta | text, plain?, parent?}   assistant text, streamed or whole
 //   reasoning {key, delta | text, parent?}   the agent's thinking, streamed or whole. Same
 //                                shape as text; the transcript shows it as a

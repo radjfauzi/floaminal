@@ -259,6 +259,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       effort: prefs.effort,
       mode: t.mode || prefs.mode,
       detectSince: r.detectSince,
+      inlineImages: config().inlineImages !== false,
       onEvent: (ev) => {
         if (r.chat !== session) return;
         if (ev.type === 'session' && ev.id && ev.id !== t.sessionId) { t.sessionId = ev.id; t.fork = undefined; changed(t); }
@@ -415,11 +416,14 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
   });
 
   ipcMain.on('chat:start', (_e, tabId) => { const t = find(tabId); if (t && t.kind === 'agent') startChat(t); });
-  ipcMain.on('chat:send', (_e, { tabId, text }) => {
+  ipcMain.on('chat:send', (_e, { tabId, text, images }) => {
     const t = find(tabId);
     if (!t || t.kind !== 'agent') return;
     if (!rt(t.id).chat) startChat(t);
-    rt(t.id).chat.send(String(text));
+    const imgs = Array.isArray(images)
+      ? images.filter((i) => i && typeof i.data === 'string' && i.data).map((i) => ({ mediaType: String(i.mediaType || 'image/png'), data: i.data }))
+      : [];
+    rt(t.id).chat.send(String(text || ''), imgs);
   });
   ipcMain.on('chat:interrupt', (_e, tabId) => { const r = runtimes.get(tabId); if (r && r.chat) r.chat.interrupt(); });
   ipcMain.on('chat:permission', (_e, { tabId, requestId, optionId }) => {

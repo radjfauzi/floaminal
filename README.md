@@ -91,6 +91,7 @@ File: `%APPDATA%\floating-terminal\config.json` (bisa dibuka dari menu tray → 
 - `terminalProfiles` — profil untuk menu *Terminal* di ＋: `[{ "name": "PowerShell", "command": "" }, { "name": "Command Prompt", "shell": "cmd.exe", "shellArgs": [], "command": "" }]`. `command` dijalankan saat start (kosong = shell biasa); `shell`/`shellArgs` opsional. Contoh: `{ "name": "Codex", "command": "codex" }`.
 - `startupTabs` — tab yang dibuka saat belum ada tab tersimpan (default `[{ "agent": "claude", "view": "chat" }]`). Tab yang sedang terbuka disimpan di `%APPDATA%\floating-terminal\tabs.json`.
 - Claude Code: `claudeCommand` (default `claude`; boleh path lengkap ke `claude.exe`/`claude.cmd`), `chatModel` (mis. `"opus"`, kosong = default), `chatEffort` (`low`…`max`, kosong = default model), `chatPermissionMode` (mode awal percakapan baru: `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`)
+- Gambar: tempel (Ctrl+V) gambar di kotak pesan untuk melampirkannya (chip "Image #n"). `inlineImages` (default `true`): gambar dikirim langsung ke agen; `false` = disimpan sebagai file sementara (`%TEMP%\floating-terminal-images`, dihapus setelah 24 jam) dan dilampirkan sebagai path
 - Antigravity: `agyCommand` (default `agy`), `agyModel` (mis. `"gemini-4-neon"`), `agyEffort` (thinking level), `agyMode` (`default`, `accept-edits`, `auto`, `plan`)
 - `shell`, `shellArgs`, `cwd`, `fontFamily`, `fontSize`, `opacity`, `alwaysOnTop`, `skipTaskbar`
 
