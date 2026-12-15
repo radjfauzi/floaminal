@@ -52,6 +52,7 @@ class AntigravityChat {
     this.replaying = false;
     this.userBuf = '';
     this.textSeq = 0;
+    this.thoughtSeq = 0;
     this.lastKind = null;
     this.configOptions = [];
   }
@@ -211,10 +212,10 @@ class AntigravityChat {
   out(ev) {
     if (this.replaying) {
       if (!this.historyEvents) this.historyEvents = [];
-      if (ev.type === 'text' && ev.delta != null) {
+      if ((ev.type === 'text' || ev.type === 'reasoning') && ev.delta != null) {
         const last = this.historyEvents[this.historyEvents.length - 1];
-        if (last && last.type === 'text' && last.key === ev.key) { last.text += ev.delta; return; }
-        this.historyEvents.push({ type: 'text', key: ev.key, text: ev.delta });
+        if (last && last.type === ev.type && last.key === ev.key) { last.text += ev.delta; return; }
+        this.historyEvents.push({ type: ev.type, key: ev.key, text: ev.delta });
         return;
       }
       if (ev.type === 'tool' || ev.type === 'tool_result' || ev.type === 'user') this.historyEvents.push(ev);
@@ -242,6 +243,8 @@ class AntigravityChat {
         if (!this.replaying) this.emit({ type: 'status', text: 'Writing…' });
         break;
       case 'agent_thought_chunk':
+        if (this.lastKind !== 'agent_thought_chunk') this.thoughtSeq++;
+        if (textOf(u.content)) this.out({ type: 'reasoning', key: `t${this.thoughtSeq}`, delta: textOf(u.content) });
         if (!this.replaying) this.emit({ type: 'status', text: 'Thinking…' });
         break;
       case 'tool_call':

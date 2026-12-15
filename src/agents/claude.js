@@ -94,6 +94,15 @@ function cleanUserText(text) {
   return text;
 }
 
+// `showThinkingSummaries` makes the CLI send thinking text (and write it to the
+// transcript); the default is empty blocks. --settings takes a file path
+// without quoting trouble, which a JSON string would have through claude.cmd.
+function thinkingSettingsFile() {
+  const file = path.join(os.tmpdir(), 'floating-terminal-claude-settings.json');
+  try { fs.writeFileSync(file, '{"showThinkingSummaries":true}'); } catch { /* the flag then points at a missing file; claude ignores it */ }
+  return file;
+}
+
 // Conversation history as chat events, so a resumed session shows what came before.
 function readHistory(file) {
   const events = [];
@@ -125,6 +134,7 @@ function readHistory(file) {
     } else if (j.type === 'assistant' && Array.isArray(c)) {
       c.forEach((b) => {
         if (b.type === 'text' && b.text) events.push({ type: 'text', key: `h${n++}`, text: b.text });
+        else if (b.type === 'thinking' && b.thinking) events.push({ type: 'reasoning', key: `h${n++}`, text: b.thinking });
         else if (b.type === 'tool_use') events.push(toolEvent(b));
       });
     }
@@ -199,6 +209,7 @@ class ClaudeChat {
     this.pending = new Map();      // our control request id -> { resolve, reject }
     this.permissions = new Map();  // their request id -> can_use_tool request
     this.streamed = new Set();     // message ids whose text arrived as deltas
+    this.streamedThinking = new Set();
     this.currentMessage = null;
   }
 
@@ -210,6 +221,7 @@ class ClaudeChat {
     this.opts.sessionId = sessionId;
     const file = transcriptPath(cwd, sessionId);
 
+    const shell = /\.(cmd|bat)$/i.test(command);
     const args = [
       '-p',
       '--input-format', 'stream-json',
@@ -220,6 +232,8 @@ class ClaudeChat {
       '--permission-prompt-tool', 'stdio',
       // Its interactive picker has no chat UI here; Claude asks in text instead.
       '--disallowedTools', 'AskUserQuestion',
+      // Without this the thinking blocks arrive empty (signature only).
+      '--settings', shell ? `"${thinkingSettingsFile()}"` : thinkingSettingsFile(),
       ...(file ? ['--resume', sessionId] : ['--session-id', sessionId]),
     ];
     if (mode && mode !== 'default') args.push('--permission-mode', mode);
@@ -234,7 +248,7 @@ class ClaudeChat {
 
     // claude.exe (native installer) spawns directly; an npm install is a
     // claude.cmd shim, which Windows only runs through a shell.
-    const proc = spawn(command, args, { cwd, env, windowsHide: true, shell: /\.(cmd|bat)$/i.test(command) });
+    const proc = spawn(command, args, { cwd, env, windowsHide: true, shell });
     this.proc = proc;
     proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', (chunk) => this.read(chunk));
@@ -330,6 +344,11 @@ class ClaudeChat {
         else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') {
           this.streamed.add(this.currentMessage);
           this.emit({ type: 'text', key: `${this.currentMessage}:${ev.index}`, delta: ev.delta.text });
+        } else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'thinking_delta') {
+          if (ev.delta.thinking) {
+            this.streamedThinking.add(this.currentMessage);
+            this.emit({ type: 'reasoning', key: `${this.currentMessage}:${ev.index}`, delta: ev.delta.thinking });
+          }
         } else if (ev.type === 'content_block_start' && ev.content_block) {
           if (ev.content_block.type === 'thinking') this.emit({ type: 'status', text: 'Thinking…' });
           else if (ev.content_block.type === 'text') this.emit({ type: 'status', text: 'Writing…' });
@@ -343,6 +362,8 @@ class ClaudeChat {
           if (block.type === 'tool_use') {
             this.emit(toolEvent(block));
             this.emit({ type: 'status', text: `Running ${block.name}…` });
+          } else if (block.type === 'thinking' && block.thinking && !this.streamedThinking.has(m.id)) {
+            this.emit({ type: 'reasoning', key: `${m.id}:full${i}`, text: block.thinking });
           } else if (block.type === 'text' && block.text && !this.streamed.has(m.id)) {
             // Slash-command output is synthetic text, not markdown from the model.
             this.emit({ type: 'text', key: `${m.id}:full${i}`, text: block.text, plain: m.model === '<synthetic>' });

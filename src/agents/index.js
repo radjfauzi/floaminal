@@ -18,6 +18,9 @@
 //   history {events}             earlier conversation, rendered without animation
 //   user {text}                  a user message (history only)
 //   text {key, delta | text, plain?}   assistant text, streamed or whole
+//   reasoning {key, delta | text}   the agent's thinking, streamed or whole. Same
+//                                shape as text; the transcript shows it as a
+//                                collapsed block. Skip empty reasoning.
 //   status {text}                what the agent is doing right now
 //   tool {id, name, kind, summary, input} / tool_result {id, error, output}
 //                                kind: read | search | edit | exec | web | subagent |

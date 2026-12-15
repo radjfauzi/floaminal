@@ -18,7 +18,7 @@
   marked.use({ renderer: { html: (token) => escapeHtml(typeof token === 'string' ? token : token.text) } });
 
   // Event types replayed from an earlier conversation.
-  const HISTORY_TYPES = ['user', 'text', 'tool', 'tool_result'];
+  const HISTORY_TYPES = ['user', 'text', 'reasoning', 'tool', 'tool_result'];
 
   // Group summary: "Reading 4 files, running 2 commands…" while live,
   // "Read 4 files, ran 2 commands" when done. [live verb, done verb, noun, plural]
@@ -55,6 +55,8 @@
       this.hasContent = false;
       this.textBlocks = new Map();
       this.toolCards = new Map();
+      this.reasoningBlocks = new Map();
+      this.liveReasoning = null; // block still being streamed
       this.group = null; // open tool group
       this.openPermissions = new Map(); // close callback -> primary button
 
@@ -75,6 +77,7 @@
       this.renderers = {
         user: (ev) => this.addUser(ev.text),
         text: (ev) => this.text(ev),
+        reasoning: (ev) => this.reasoning(ev),
         tool: (ev) => this.tool(ev),
         tool_result: (ev) => this.toolResult(ev),
         permission: (ev) => this.permission(ev),
@@ -104,6 +107,8 @@
       this.closePermissions();
       this.textBlocks.clear();
       this.toolCards.clear();
+      this.reasoningBlocks.clear();
+      this.liveReasoning = null;
       this.group = null;
       [...this.ref.messages.children].forEach((c) => {
         if (c !== this.ref.empty && c !== this.working) c.remove();
@@ -174,6 +179,7 @@
 
     addUser(text) {
       this.closeGroup();
+      this.closeReasoning();
       const row = el('div', 'msg user');
       row.appendChild(el('div', 'bubble', text));
       this.append(row);
@@ -183,6 +189,7 @@
 
     text(ev) {
       this.closeGroup();
+      this.closeReasoning();
       let b = this.textBlocks.get(ev.key);
       if (!b) {
         const row = el('div', 'msg assistant');
@@ -196,6 +203,42 @@
       this.scheduleRender(b);
     }
 
+    // ---- reasoning --------------------------------------------------------------
+    // Collapsed <details>: "Reasoning" plus the latest line as a live preview
+    // while it streams; opening shows everything. Like text, it ends a tool
+    // group, so the order on screen is the order it happened in. The block is
+    // only created once there is text: empty thinking leaves nothing behind.
+    reasoning(ev) {
+      const add = ev.delta != null ? ev.delta : ev.text || '';
+      let b = this.reasoningBlocks.get(ev.key);
+      if (!b) {
+        if (!add.trim()) return;
+        this.closeGroup();
+        this.closeReasoning();
+        const root = el('details', 'reasoning live');
+        const head = el('summary');
+        const preview = el('span', 'reasoning-preview');
+        head.append(el('span', 'reasoning-label', 'Reasoning'), preview);
+        const body = el('div', 'reasoning-body');
+        root.append(head, body);
+        this.append(root);
+        b = { root, preview, body, text: '' };
+        this.reasoningBlocks.set(ev.key, b);
+        this.liveReasoning = b;
+      }
+      if (ev.delta != null) b.text += ev.delta; else b.text = add;
+      b.body.textContent = b.text;
+      const lines = b.text.split('\n').map((l) => l.trim()).filter(Boolean);
+      b.preview.textContent = lines[lines.length - 1] || '';
+      if (this.nearBottom()) this.scrollToBottom();
+    }
+
+    closeReasoning() {
+      if (!this.liveReasoning) return;
+      this.liveReasoning.root.classList.remove('live');
+      this.liveReasoning = null;
+    }
+
     // ---- tool groups ------------------------------------------------------------
     // Consecutive tools between two pieces of text share one row. The row is a
     // <details>; each tool is a nested <details> line with two empty slots for
@@ -203,6 +246,7 @@
     // (a subagent's own tool rows).
     tool(ev) {
       if (this.toolCards.has(ev.id)) return;
+      this.closeReasoning();
       const group = this.group || this.openGroup();
       const line = el('details', 'tool running');
       const summary = el('summary');
@@ -277,7 +321,7 @@
     }
 
     // A turn that ended (or a replayed history) leaves no tool spinning.
-    finishTools() { this.closeGroup(); }
+    finishTools() { this.closeGroup(); this.closeReasoning(); }
 
     permission(ev) {
       const card = el('div', 'permission');
