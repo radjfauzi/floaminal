@@ -465,6 +465,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       send('tab:added', publicTab(t));
     },
     profiles,
+    dirOf(id) { const t = find(id); return t ? cwdOf(t) : null; },
     // Monochrome changes the environment, so running terminals restart (agent
     // terminals continue their conversation).
     restartTerminals() {

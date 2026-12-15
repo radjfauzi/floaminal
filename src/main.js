@@ -11,6 +11,7 @@ const { execFile } = require('child_process');
 const { createTabs } = require('./tabs');
 const { createCatalog } = require('./catalog');
 const { createSettings } = require('./settings');
+const { createComposerFiles } = require('./composer-files');
 
 // ---------------------------------------------------------------------------
 // Config
@@ -108,6 +109,7 @@ const settings = createSettings({
   onChanged: () => buildTrayMenu(), // profiles and installed agents feed the tray's New tab menu
 });
 const tabs = createTabs({ app, getConfig: () => config, saveConfig, send: sendToWindow, catalog, onMeta: settings.recordMeta });
+createComposerFiles({ ipcMain, dialog, getWindow: () => win, dirOf: (id) => tabs.dirOf(id) });
 
 // A folder on the command line (Explorer's "Open in Floating Terminal", or
 // `FloatingTerminal.exe "C:\path"`) shows the window with the new-tab picker

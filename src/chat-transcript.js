@@ -29,7 +29,7 @@
     exec: ['Running', 'Ran', 'command', 'commands'],
     web: ['Fetching', 'Fetched', 'web page', 'web pages'],
     subagent: ['Running', 'Ran', 'subagent', 'subagents'],
-    todo: ['Updating', 'Updated', 'task list', 'task lists'],
+    todo: ['Updating', 'Updated', 'task', 'tasks'],
     question: ['Asking', 'Asked', 'question', 'questions'],
     other: ['Using', 'Used', 'tool', 'tools'],
   };

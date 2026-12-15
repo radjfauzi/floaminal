@@ -26,7 +26,9 @@
       this.buildJump();
 
       messages.addEventListener('scroll', () => this.onScroll(), { passive: true });
-      new ResizeObserver(() => this.placeJump()).observe(root);
+      const ro = new ResizeObserver(() => this.placeJump());
+      ro.observe(root);
+      ro.observe(messages);
       this.observer = new MutationObserver((list) => this.onMutations(list));
       this.observer.observe(messages, { childList: true, subtree: true, characterData: true });
     }

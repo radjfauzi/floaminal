@@ -715,8 +715,92 @@ kbd {
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.1s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 
+/* Task list panel (src/chat-todos.js), in the todo slot above the composer. */
+.todo-panel {
+  margin: 4px 0 0;
+  background: var(--surface-tool);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  padding: 4px 8px;
+  font-size: 12px;
+  min-width: 0;
+}
+.todo-top { display: flex; align-items: center; gap: 4px; }
+.todo-head {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0;
+  background: transparent;
+  border: none;
+  color: var(--fg-soft);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.todo-head:hover { color: var(--fg); }
+.todo-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo-chev { color: var(--muted); transition: transform .15s; }
+.todo-panel.open .todo-chev { transform: rotate(180deg); }
+.todo-close {
+  flex: 0 0 auto;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+}
+.todo-close:hover { color: var(--fg); }
+.todo-head:focus-visible, .todo-close:focus-visible { outline: 1px solid var(--border-focus); border-radius: 4px; }
+.todo-current {
+  color: var(--muted);
+  padding: 0 0 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.todo-current.todo-active { color: var(--fg); }
+.todo-list {
+  list-style: none;
+  margin: 2px 0 2px;
+  padding: 0;
+  max-height: 168px;
+  overflow-y: auto;
+}
+.todo-list::-webkit-scrollbar { width: 6px; }
+.todo-list::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+.todo-item { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; color: var(--fg-soft); }
+.todo-mark {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  border: 1.5px solid var(--border-control);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--on-accent);
+}
+.todo-text { min-width: 0; overflow-wrap: anywhere; }
+.todo-in_progress { color: var(--fg); }
+.todo-in_progress .todo-mark { border-color: var(--accent); background: radial-gradient(var(--accent) 38%, transparent 42%); animation: pulse 1.1s ease-in-out infinite; }
+.todo-completed { color: var(--muted); }
+.todo-completed .todo-mark { background: var(--ok); border-color: var(--ok); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .todo-in_progress .todo-mark { animation: none; } }
+
 /* Composer: text on top, controls in a footer row. The queue and todo slots
-   above it stay empty (zero height) until the tickets that fill them land. */
+   above it take no space while empty. */
 .composer-top { flex: 0 0 auto; margin: 0 10px; }
 .composer-top:empty { display: none; }
 .composer {
@@ -731,6 +815,23 @@ kbd {
   border-radius: 12px;
 }
 .composer:focus-within { border-color: var(--border-focus); }
+
+/* Queue of messages typed while the agent works */
+.queue { margin-top: 4px; padding: 4px 6px; background: var(--surface-tool); border: 1px solid var(--border-soft); border-radius: 10px; font-size: 12px; }
+.queue-head { display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 0 2px 2px; }
+.queue-head .spacer { flex: 1 1 0; }
+.queue-list { display: flex; flex-direction: column; max-height: 132px; overflow-y: auto; }
+.queue-row { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; border-radius: 6px; }
+.queue-row.dragging { background: var(--surface-tab-hover); }
+.queue-row.dragging .queue-grip { cursor: grabbing; }
+.queue-grip { flex: 0 0 auto; width: 14px; color: var(--muted); cursor: grab; user-select: none; letter-spacing: -2px; line-height: 1.5; touch-action: none; }
+.queue-text { flex: 1 1 0; min-width: 0; line-height: 1.5; cursor: text; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.queue-edit { flex: 1 1 0; min-width: 0; resize: none; font: inherit; line-height: 1.5; color: var(--fg); background: var(--surface-input); border: 1px solid var(--border-focus); border-radius: 6px; outline: none; padding: 1px 4px; }
+.queue-btn { flex: 0 0 auto; border: none; background: transparent; color: var(--muted); font: inherit; cursor: pointer; padding: 0 4px; border-radius: 5px; }
+.queue-btn:hover { color: var(--fg); background: var(--surface-button); }
+.queue-btn.primary { color: var(--on-accent); background: var(--accent); }
+.queue-btn.primary:hover { background: var(--accent-hover); color: var(--on-accent); }
+.queue-btn.icon { font-size: 11px; line-height: 1.6; }
 .prompt {
   resize: none;
   background: transparent;
@@ -739,8 +840,7 @@ kbd {
   color: var(--fg);
   font: inherit;
   line-height: 1.45;
-  max-height: 180px;
-  padding: 3px 6px 3px 0;
+  padding: 3px 6px 3px 0; /* max height is set from the panel size in chat-composer.js */
   min-width: 0;
 }
 .prompt::placeholder { color: var(--placeholder); }
@@ -823,7 +923,32 @@ kbd {
 .meter[data-level="high"] .meter-fill { stroke: var(--warn); }
 .meter[data-level="full"] .meter-fill { stroke: var(--danger-text); }
 
-/* "/" menu */
+/* Chips: attached files and long pastes */
+.chips { display: flex; flex-wrap: wrap; gap: 4px; padding-right: 6px; }
+.chip {
+  display: inline-flex; align-items: center; max-width: 100%;
+  background: var(--hover); border: 1px solid var(--border); border-radius: 6px;
+  font-size: 11px; color: var(--fg-soft);
+}
+.chip.open { border-color: var(--border-focus); }
+.chip button { background: none; border: none; color: inherit; font: inherit; cursor: pointer; padding: 2px 6px; }
+.chip-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip.file .chip-main { cursor: default; }
+.chip-x { color: var(--muted); padding: 2px 5px 2px 2px !important; }
+.chip button:hover { color: var(--fg); }
+.chip button:focus-visible { outline: 1px solid var(--border-focus); }
+.chip-view {
+  margin: 0 6px 0 0; flex: 0 0 auto; max-height: 25vh; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  background: var(--surface-code, var(--bg)); border: 1px solid var(--border); border-radius: 6px;
+  padding: 6px 8px; font: 11px/1.4 var(--font-mono); color: var(--fg-soft);
+}
+.chat.dropping::after {
+  content: 'Drop files to attach'; position: absolute; inset: 6px; z-index: 5; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  border: 2px dashed var(--accent); border-radius: 12px; background: rgba(26, 26, 26, .82); color: var(--fg);
+}
+
+/* "/" and "@" menu */
 .slash-menu {
   flex: 0 1 auto;
   max-height: 40%;
@@ -843,6 +968,7 @@ kbd {
 .slash-item.active { background: var(--hover-menu); }
 .slash-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .slash-name { font-family: var(--font-mono); color: var(--fg); white-space: nowrap; }
+.slash-file { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .slash-item.active .slash-name { color: var(--accent-soft); }
 .slash-arg {
   color: var(--muted);

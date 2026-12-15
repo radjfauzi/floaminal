@@ -49,14 +49,16 @@
         </div>
       </div>
       <div class="composer-top">
-        <div data-slot="queue"></div>
+        <div data-slot="queue" data-ref="queue" hidden></div>
         <div data-slot="todo"></div>
       </div>
       <div class="slash-menu" data-ref="slash" role="listbox" hidden></div>
       <form class="composer" data-ref="composer">
+        <div class="chips" data-ref="chips" hidden></div>
+        <pre class="chip-view" data-ref="chip-view" hidden></pre>
         <textarea class="prompt" data-ref="prompt" rows="1" placeholder="Message…  (Enter to send, Shift+Enter for a new line)"></textarea>
         <div class="composer-foot">
-          <button class="foot-btn attach" data-slot="attach" type="button" disabled title="Attach files (coming soon)" aria-label="Attach files">
+          <button class="foot-btn attach" data-slot="attach" data-ref="attach" type="button" title="Attach files (or drop them on the chat)" aria-label="Attach files">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8 8a5 5 0 01-7-7l8.5-8.5a3.3 3.3 0 014.7 4.7L9.5 17.2a1.7 1.7 0 01-2.4-2.4L14.5 7.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
           <div class="foot-chips">
@@ -97,12 +99,14 @@
         <tr><td><kbd>Ctrl+Shift+↑</kbd> / <kbd>↓</kbd></td><td>More / less opaque</td></tr>
         <tr><td><kbd>Ctrl+=</kbd> / <kbd>Ctrl+-</kbd> / <kbd>Ctrl+0</kbd></td><td>Font bigger / smaller / reset</td></tr>
         <tr><th colspan="2">Chat</th></tr>
-        <tr><td><kbd>Enter</kbd> / <kbd>Shift+Enter</kbd></td><td>Send / new line</td></tr>
-        <tr><td><kbd>Esc</kbd></td><td>Stop the agent while it is working (closes the find bar first)</td></tr>
+        <tr><td><kbd>Enter</kbd> / <kbd>Shift+Enter</kbd></td><td>Send (or queue while working) / new line</td></tr>
+        <tr><td><kbd>Ctrl+Enter</kbd></td><td>Steer Claude while it is working</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>Stop the agent while it is working (closes a menu or find bar first)</td></tr>
         <tr><td><kbd>Ctrl+F</kbd></td><td>Find in chat (<kbd>Enter</kbd> / <kbd>Shift+Enter</kbd> next / previous)</td></tr>
         <tr><td><kbd>Ctrl+N</kbd></td><td>New conversation in this tab (also the title bar button and right-click on a tab)</td></tr>
         <tr><td><kbd>Shift+Tab</kbd></td><td>Next permission mode</td></tr>
         <tr><td><kbd>/</kbd></td><td>Commands and skills (↑↓ choose, Tab complete)</td></tr>
+        <tr><td><kbd>@</kbd></td><td>Mention a file in the tab's folder (↑↓ choose, Tab / Enter insert)</td></tr>
         <tr><th colspan="2">Terminal: copy &amp; paste</th></tr>
         <tr><td><kbd>Ctrl+C</kbd></td><td>Copy selection (no selection = interrupt)</td></tr>
         <tr><td><kbd>Ctrl+Shift+C</kbd></td><td>Copy selection</td></tr>
@@ -126,7 +130,10 @@
   <script src="chat-diff.js"></script>
   <script src="chat-transcript.js"></script>
   <script src="chat-nav.js"></script>
+  <script src="chat-queue.js"></script>
+  <script src="chat-chips.js"></script>
   <script src="chat-composer.js"></script>
+  <script src="chat-todos.js"></script>
   <script src="chat-controls.js"></script>
   <script src="chat-view.js"></script>
   <script src="term-view.js"></script>
