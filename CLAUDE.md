@@ -43,7 +43,7 @@ Windows 10 2004+/11 terminal that floats always-on-top and is excluded from scre
 
 ## Agents (src/agents/*.js)
 
-- Adapter contract and the generic chat event list are documented at the top of `src/agents/index.js`. `chat-view.js` only knows those events.
+- Adapter contract and the generic chat event list are documented at the top of `src/agents/index.js`. The chat view only knows those events. It is split into parts loaded from `index.html` (order matters): `chat-dom.js` (`el`, `option`), `chat-transcript.js` (messages and cards; a new block type = one entry in its `renderers` map, used by live events and history replay), `chat-composer.js` (textarea, send/stop button, `/` menu and all keys typed in the box), `chat-controls.js` (session dot, model/effort/mode bar, typed `/model` mirroring), `chat-view.js` (wires the three, routes events, font size). Chat colours and fonts are tokens on `:root` in `styles.css`.
 - Antigravity (`agy acp`, ACP JSON-RPC, verified with agy 1.5.x): `initialize` → `session/new|load`; `session/prompt` (result `stopReason`); `session/cancel` (notification); `session/set_mode`; `session/set_config_option` (`model`, `thought_level`); permission = agent→client `session/request_permission`, answered `{outcome:{outcome:'selected', optionId}}`. We declare no fs/terminal client capabilities. In default mode agy writes files in the workspace without asking; shell commands ask.
 - Not done: agy terminal does not get the chat's model/effort (it uses agy's own defaults); finding a new agy conversation started inside the terminal relies on `session/list` timestamps.
 
