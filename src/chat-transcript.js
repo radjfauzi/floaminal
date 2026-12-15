@@ -221,20 +221,43 @@
     addNote(text, kind = '') { this.append(el('div', 'note ' + kind, text)); }
 
     text(ev) {
-      this.closeGroup();
-      this.closeReasoning();
+      const sub = this.subScope(ev);
+      if (sub === false) return;
+      this.closeGroup(sub || this);
+      if (!sub) this.closeReasoning();
       let b = this.textBlocks.get(ev.key);
       if (!b) {
-        const row = el('div', 'msg assistant');
         const body = el('div', 'md');
+        let row = el('div', 'msg assistant');
         row.appendChild(body);
-        b = { el: body, text: '', plain: !!ev.plain };
-        row.appendChild(this.copyAction(() => b.text));
-        this.append(row);
+        if (sub) {
+          // A subagent's prose stays folded; the first line says what it is.
+          row = el('details', 'sub-text');
+          const head = el('summary');
+          head.append(el('span', 'tool-name', 'Text'), el('span', 'tool-arg'));
+          row.append(head, body);
+          sub.card.children.appendChild(row);
+        } else {
+          row.appendChild(this.copyAction(() => b.text));
+          this.append(row);
+        }
+        b = { el: body, text: '', plain: !!ev.plain, peek: sub ? row.querySelector('.tool-arg') : null };
         this.textBlocks.set(ev.key, b);
       }
       if (ev.delta != null) b.text += ev.delta; else b.text = ev.text || '';
+      if (b.peek) b.peek.textContent = b.text.trim().split('\n')[0].slice(0, 120);
       this.scheduleRender(b);
+    }
+
+    // The nested scope of a subagent event: null for the main agent, false when
+    // its parent row is unknown (the event is dropped rather than mixed into
+    // the main agent's rows). A scope is { card, group } like the transcript
+    // itself, so groups open and close the same way in both.
+    subScope(ev) {
+      if (!ev.parent) return null;
+      const card = this.toolCards.get(ev.parent);
+      if (!card) return false;
+      return card.sub || (card.sub = { card, group: null, tools: 0 });
     }
 
     // ---- reasoning --------------------------------------------------------------
@@ -243,22 +266,26 @@
     // group, so the order on screen is the order it happened in. The block is
     // only created once there is text: empty thinking leaves nothing behind.
     reasoning(ev) {
+      const sub = this.subScope(ev);
+      if (sub === false) return;
       const add = ev.delta != null ? ev.delta : ev.text || '';
       let b = this.reasoningBlocks.get(ev.key);
       if (!b) {
         if (!add.trim()) return;
-        this.closeGroup();
-        this.closeReasoning();
+        // A subagent's reasoning goes into its own row and never touches the
+        // main agent's live block (which only the main agent's events close).
+        this.closeGroup(sub || this);
+        if (!sub) this.closeReasoning();
         const root = el('details', 'reasoning live');
         const head = el('summary');
         const preview = el('span', 'reasoning-preview');
         head.append(el('span', 'reasoning-label', 'Reasoning'), preview);
         const body = el('div', 'reasoning-body');
         root.append(head, body);
-        this.append(root);
+        if (sub) { root.classList.remove('live'); sub.card.children.appendChild(root); } else this.append(root);
         b = { root, preview, body, text: '' };
         this.reasoningBlocks.set(ev.key, b);
-        this.liveReasoning = b;
+        if (!sub) this.liveReasoning = b;
       }
       if (ev.delta != null) b.text += ev.delta; else b.text = add;
       b.body.textContent = b.text;
@@ -280,18 +307,27 @@
     // (a subagent's own tool rows).
     tool(ev) {
       if (this.toolCards.has(ev.id)) return;
-      this.closeReasoning();
-      const group = this.group || this.openGroup();
+      const sub = this.subScope(ev);
+      if (sub === false) return;
+      const scope = sub || this;
+      const group = scope.group || this.openGroup(scope);
+      if (!sub) this.closeReasoning();
       const line = el('details', 'tool running');
       const summary = el('summary');
-      summary.append(el('span', 'tool-state'), el('span', 'tool-name', ev.name), el('span', 'tool-arg', ev.summary || ''));
+      const subagent = ev.kind === 'subagent';
+      summary.append(el('span', 'tool-state'), el('span', 'tool-name', subagent ? 'Subagent:' : ev.name), el('span', 'tool-arg', ev.summary || ''));
+      if (subagent) summary.appendChild(el('span', 'tool-count'));
+      if (sub) {
+        sub.tools++;
+        sub.card.root.querySelector(':scope > summary .tool-count').textContent = `${sub.tools} ${sub.tools === 1 ? 'tool' : 'tools'}`;
+      }
       const body = el('div', 'tool-body');
       body.appendChild(el('pre', 'tool-input', JSON.stringify(ev.input || {}, null, 2)));
       const extra = el('div', 'tool-extra');
       const children = el('div', 'tool-children');
       line.append(summary, body, extra, children);
       group.list.appendChild(line);
-      const card = { root: line, body, extra, children, group, kind: ev.kind || 'other', state: 'running' };
+      const card = { root: line, body, extra, children, group, kind: ev.kind || 'other', state: 'running', sub: null };
       group.tools.push(card);
       this.toolCards.set(ev.id, card);
       this.showDiffs(card, ev.diffs);
@@ -314,6 +350,7 @@
       const card = this.toolCards.get(ev.id);
       if (!card) return;
       card.state = ev.error ? 'failed' : 'done';
+      if (card.sub) this.closeGroup(card.sub); // the subagent is finished
       card.root.classList.remove('running');
       card.root.classList.add(card.state);
       this.showDiffs(card, ev.diffs);
@@ -336,25 +373,27 @@
       return box;
     }
 
-    openGroup() {
+    // scope: the transcript (main agent) or a subagent's nested scope.
+    openGroup(scope) {
       const root = el('details', 'tool-group running');
       const head = el('summary');
       head.append(el('span', 'tool-state'), el('span', 'group-text'));
       const list = el('div', 'tool-group-list');
       root.append(head, list);
-      this.append(root);
-      this.group = { root, text: head.querySelector('.group-text'), list, tools: [], live: true };
-      return this.group;
+      if (scope.card) scope.card.children.appendChild(root); else this.append(root);
+      scope.group = { root, text: head.querySelector('.group-text'), list, tools: [], live: true };
+      return scope.group;
     }
 
     // The group ends at the next text or user message, or when the turn ends.
-    closeGroup() {
-      const g = this.group;
+    closeGroup(scope = this) {
+      const g = scope.group;
       if (!g) return;
-      this.group = null;
+      scope.group = null;
       g.live = false;
       g.tools.forEach((t) => {
         if (t.state === 'running') { t.state = 'done'; t.root.classList.replace('running', 'done'); }
+        if (t.sub) this.closeGroup(t.sub);
       });
       this.updateGroup(g);
     }

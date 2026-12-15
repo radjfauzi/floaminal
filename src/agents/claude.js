@@ -189,45 +189,77 @@ function thinkingSettingsFile() {
   return file;
 }
 
-// Conversation history as chat events, so a resumed session shows what came before.
-function readHistory(file) {
+// Chat events of transcript lines. `parent` is the id of the Task/Agent tool
+// call when the lines are a subagent's own. Its first line is the prompt the
+// main agent gave it, which the parent tool row already shows, so only its tool
+// results and assistant output count.
+function linesToEvents(lines, parent, counter) {
   const events = [];
-  let usage = null; // last request of the transcript: { used, model }
-  let lines;
-  try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return { events, usage }; }
-  let n = 0;
+  let usage = null; // last main-agent request of the transcript: { used, model }
   for (const line of lines) {
     if (!line.trim()) continue;
     let j;
     try { j = JSON.parse(line); } catch { continue; }
-    if (j.isSidechain || j.isMeta || !j.message) continue;
+    if (!j.message || j.isMeta || (!parent && j.isSidechain)) continue;
     const c = j.message.content;
     if (j.type === 'user') {
       if (typeof c === 'string') {
+        if (parent) continue;
         const out = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/.exec(c);
-        if (out) { if (out[1].trim()) events.push({ type: 'text', key: `h${n++}`, text: out[1].trim(), plain: true }); continue; }
+        if (out) { if (out[1].trim()) events.push({ type: 'text', key: `h${counter.n++}`, text: out[1].trim(), plain: true }); continue; }
         const t = cleanUserText(c);
         if (t && !t.startsWith('<')) events.push({ type: 'user', text: t });
       } else if (Array.isArray(c)) {
         c.forEach((b) => {
           if (b.type === 'tool_result') {
-            events.push({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output: contentText(b.content) });
-          } else if (b.type === 'text') {
+            events.push(tagged({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output: contentText(b.content) }, parent));
+          } else if (b.type === 'text' && !parent) {
             const t = cleanUserText(b.text);
             if (t && !t.startsWith('<')) events.push({ type: 'user', text: t });
           }
         });
       }
     } else if (j.type === 'assistant' && Array.isArray(c)) {
-      if (j.message.usage && j.message.model !== '<synthetic>') usage = { used: usedTokens(j.message.usage), model: j.message.model };
+      if (!parent && j.message.usage && j.message.model !== '<synthetic>') usage = { used: usedTokens(j.message.usage), model: j.message.model };
       c.forEach((b) => {
-        if (b.type === 'text' && b.text) events.push({ type: 'text', key: `h${n++}`, text: b.text });
-        else if (b.type === 'thinking' && b.thinking) events.push({ type: 'reasoning', key: `h${n++}`, text: b.thinking });
-        else if (b.type === 'tool_use') events.push(toolEvent(b));
+        if (b.type === 'text' && b.text) events.push(tagged({ type: 'text', key: `h${counter.n++}`, text: b.text }, parent));
+        else if (b.type === 'thinking' && b.thinking) events.push(tagged({ type: 'reasoning', key: `h${counter.n++}`, text: b.thinking }, parent));
+        else if (b.type === 'tool_use') events.push(toolEvent(b, parent));
       });
     }
   }
   return { events, usage };
+}
+
+// A subagent's own lines are not in the session file: Claude Code keeps them in
+// <session id>/subagents/agent-<id>.jsonl, next to an agent-<id>.meta.json that
+// names the Task tool call (toolUseId) they belong to.
+function subagentEvents(file) {
+  const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
+  const byTool = new Map();
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return byTool; }
+  for (const f of names) {
+    if (!f.endsWith('.meta.json')) continue;
+    try {
+      const meta = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+      if (!meta.toolUseId) continue;
+      const lines = fs.readFileSync(path.join(dir, f.replace(/\.meta\.json$/, '.jsonl')), 'utf8').split('\n');
+      byTool.set(meta.toolUseId, linesToEvents(lines, meta.toolUseId, { n: 0 }).events
+        .map((e) => (e.key ? { ...e, key: `${meta.toolUseId}:${e.key}` } : e)));
+    } catch { /* unreadable subagent file: the parent row still shows */ }
+  }
+  return byTool;
+}
+
+// Conversation history as chat events, so a resumed session shows what came before.
+function readHistory(file) {
+  let lines;
+  try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return { events: [], usage: null }; }
+  const { events, usage } = linesToEvents(lines, null, { n: 0 });
+  const subs = subagentEvents(file);
+  if (!subs.size) return { events, usage };
+  return { events: events.flatMap((e) => (e.type === 'tool' && subs.has(e.id) ? [e, ...subs.get(e.id)] : [e])), usage };
 }
 
 // ---------------------------------------------------------------------------
@@ -262,6 +294,9 @@ const TOOL_KINDS = {
 };
 const toolKind = (name) => TOOL_KINDS[name] || 'other';
 
+// Events of a subagent carry the id of the Task tool call that launched it.
+const tagged = (ev, parent) => (parent ? { ...ev, parent } : ev);
+
 // File edits as generic diffs (see src/agents/index.js). Edit/MultiEdit carry only
 // the replaced fragments; Write carries the whole new content (old one unknown).
 function toolDiffs(name, input = {}) {
@@ -277,11 +312,11 @@ function toolDiffs(name, input = {}) {
   return null;
 }
 
-function toolEvent(block) {
+function toolEvent(block, parent) {
   // The question card draws this one, not a tool row.
   if (block.name === 'AskUserQuestion') return questionEvent(block.id, block.input, null);
   const diffs = toolDiffs(block.name, block.input);
-  return {
+  return tagged({
     ...(diffs ? { diffs } : {}),
     type: 'tool',
     id: block.id,
@@ -289,7 +324,7 @@ function toolEvent(block) {
     kind: toolKind(block.name),
     summary: String(toolSummary(block.name, block.input) || '').split('\n')[0],
     input: block.input || {},
-  };
+  }, parent);
 }
 
 function questionEvent(id, input, requestId) {
@@ -326,8 +361,8 @@ class ClaudeChat {
     this.pending = new Map();      // our control request id -> { resolve, reject }
     this.permissions = new Map();  // their request id -> can_use_tool request
     this.streamed = new Set();     // message ids whose text arrived as deltas
+    this.currentMessages = new Map(); // parent tool id ('' = main agent) -> message id being streamed
     this.streamedThinking = new Set();
-    this.currentMessage = null;
   }
 
   get sessionId() { return this.opts.sessionId; }
@@ -440,8 +475,9 @@ class ClaudeChat {
       }
       return;
     }
-    // Sub-agent traffic is summarised by its Task tool card instead.
-    if (msg.parent_tool_use_id) return;
+    // A subagent's messages carry the id of the Task tool call that launched it.
+    const parent = msg.parent_tool_use_id || null;
+    if (parent && (msg.type === 'system' || msg.type === 'result')) return;
 
     switch (msg.type) {
       case 'system':
@@ -457,14 +493,16 @@ class ClaudeChat {
 
       case 'stream_event': {
         const ev = msg.event || {};
-        if (ev.type === 'message_start') this.currentMessage = ev.message && ev.message.id;
+        const cur = this.currentMessages;
+        if (ev.type === 'message_start') cur.set(parent || '', ev.message && ev.message.id);
         else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') {
-          this.streamed.add(this.currentMessage);
-          this.emit({ type: 'text', key: `${this.currentMessage}:${ev.index}`, delta: ev.delta.text });
+          const mid = cur.get(parent || '');
+          this.streamed.add(mid);
+          this.emit(tagged({ type: 'text', key: `${mid}:${ev.index}`, delta: ev.delta.text }, parent));
         } else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'thinking_delta') {
           if (ev.delta.thinking) {
-            this.streamedThinking.add(this.currentMessage);
-            this.emit({ type: 'reasoning', key: `${this.currentMessage}:${ev.index}`, delta: ev.delta.thinking });
+            this.streamedThinking.add(cur.get(parent || ''));
+            this.emit(tagged({ type: 'reasoning', key: `${cur.get(parent || '')}:${ev.index}`, delta: ev.delta.thinking }, parent));
           }
         } else if (ev.type === 'content_block_start' && ev.content_block) {
           if (ev.content_block.type === 'thinking') this.emit({ type: 'status', text: 'Thinking…' });
@@ -475,16 +513,16 @@ class ClaudeChat {
 
       case 'assistant': {
         const m = msg.message || {};
-        if (m.usage && m.model !== '<synthetic>') this.lastRequest = { used: usedTokens(m.usage), model: m.model };
+        if (!parent && m.usage && m.model !== '<synthetic>') this.lastRequest = { used: usedTokens(m.usage), model: m.model };
         (m.content || []).forEach((block, i) => {
           if (block.type === 'tool_use') {
-            this.emit(toolEvent(block));
+            this.emit(toolEvent(block, parent));
             this.emit({ type: 'status', text: `Running ${block.name}…` });
           } else if (block.type === 'thinking' && block.thinking && !this.streamedThinking.has(m.id)) {
-            this.emit({ type: 'reasoning', key: `${m.id}:full${i}`, text: block.thinking });
+            this.emit(tagged({ type: 'reasoning', key: `${m.id}:full${i}`, text: block.thinking }, parent));
           } else if (block.type === 'text' && block.text && !this.streamed.has(m.id)) {
             // Slash-command output is synthetic text, not markdown from the model.
-            this.emit({ type: 'text', key: `${m.id}:full${i}`, text: block.text, plain: m.model === '<synthetic>' });
+            this.emit(tagged({ type: 'text', key: `${m.id}:full${i}`, text: block.text, plain: m.model === '<synthetic>' }, parent));
           }
         });
         break;
@@ -495,7 +533,7 @@ class ClaudeChat {
         if (Array.isArray(content)) {
           content.forEach((b) => {
             if (b.type === 'tool_result') {
-              this.emit({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output: contentText(b.content) });
+              this.emit(tagged({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output: contentText(b.content) }, parent));
             }
           });
         }
