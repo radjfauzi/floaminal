@@ -11,9 +11,9 @@
 
   class ChatComposer {
     // refs: { composer, prompt, send, slash, attach, chips, 'chip-view' }
-    // host: { submit(text), stop(), cycleMode(), tabId, dir() }
+    // host: { submit(text, { steer }), stop(), cycleMode(), tabId, dir() }
     //   submit() runs for Enter / the send button and decides what to do with the text;
-    //   that text is the whole message: paste chips expanded, attached files appended
+    //   steer is true for Ctrl+Enter; text has paste chips expanded and files appended
     constructor(refs, host) {
       this.ref = refs;
       this.host = host;
@@ -346,7 +346,7 @@
           this.host.cycleMode();
         } else if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
-          this.host.submit(this.text());
+          this.host.submit(this.text(), { steer: e.ctrlKey });
         }
       });
     }

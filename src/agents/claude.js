@@ -201,11 +201,20 @@ function thinkingSettingsFile() {
 function linesToEvents(lines, parent, counter) {
   const events = [];
   let usage = null; // last main-agent request of the transcript: { used, model }
+  const todos = parent ? null : new TodoTracker();
   for (const line of lines) {
     if (!line.trim()) continue;
     let j;
     try { j = JSON.parse(line); } catch { continue; }
-    if (!j.message || j.isMeta || (!parent && j.isSidechain)) continue;
+    if (j.isMeta || (!parent && j.isSidechain)) continue;
+    // Mid-turn steered messages absorbed during a tool loop are recorded as
+    // attachment/queued_command instead of a user line.
+    if (!parent && j.type === 'attachment' && j.attachment && j.attachment.type === 'queued_command' && j.attachment.prompt) {
+      const t = cleanUserText(String(j.attachment.prompt));
+      if (t && !t.startsWith('<')) events.push({ type: 'user', text: t });
+      continue;
+    }
+    if (!j.message) continue;
     const c = j.message.content;
     if (j.type === 'user') {
       if (typeof c === 'string') {
@@ -220,7 +229,9 @@ function linesToEvents(lines, parent, counter) {
         c.forEach((b) => {
           if (!b) return;
           if (b.type === 'tool_result') {
-            events.push(tagged({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output: contentText(b.content) }, parent));
+            const output = contentText(b.content);
+            events.push(tagged({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output }, parent));
+            if (todos && todos.result(b.tool_use_id, output, !!b.is_error)) events.push(todos.event());
           } else if (b.type === 'text' && !parent) {
             const t = cleanUserText(b.text);
             if (t && !t.startsWith('<')) texts.push(t);
@@ -237,11 +248,79 @@ function linesToEvents(lines, parent, counter) {
       c.forEach((b) => {
         if (b.type === 'text' && b.text) events.push(tagged({ type: 'text', key: `h${counter.n++}`, text: b.text }, parent));
         else if (b.type === 'thinking' && b.thinking) events.push(tagged({ type: 'reasoning', key: `h${counter.n++}`, text: b.thinking }, parent));
-        else if (b.type === 'tool_use') events.push(toolEvent(b, parent));
+        else if (b.type === 'tool_use') {
+          events.push(toolEvent(b, parent));
+          if (todos && todos.use(b)) events.push(todos.event());
+        }
       });
     }
   }
-  return { events, usage };
+  return { events, usage, todos };
+}
+
+// ---------------------------------------------------------------------------
+// Todo list
+// ---------------------------------------------------------------------------
+// Probed with claude 2.1.347: the CLI plans with the Task* tools (TaskCreate
+// {subject, description, activeForm}, TaskUpdate {taskId, status pending |
+// in_progress | completed | deleted, subject?, activeForm?}); the old TodoWrite
+// {todos:[{content, status, activeForm}]} is no longer offered. A headless (-p)
+// run only has them with CLAUDE_CODE_ENABLE_TODO_TOOLS=1. Task ids are "1", "2"...
+// and the TaskCreate result names the id ("Task #1 created successfully"). The
+// tracker rebuilds the list from the tool calls, for a live run and a transcript.
+class TodoTracker {
+  constructor() { this.items = []; this.nextId = 1; this.creates = new Map(); }
+
+  // Applies a tool_use block; true when the visible list changed.
+  use(block) {
+    const input = block.input || {};
+    if (block.name === 'TodoWrite' && Array.isArray(input.todos)) {
+      this.items = input.todos.map((t, i) => ({ id: String(i + 1), text: t.content || t.activeForm || '', status: t.status || 'pending', active: t.activeForm || '' }));
+      return true;
+    }
+    if (block.name === 'TaskCreate') {
+      // A new plan after a finished one starts an empty list (ids keep counting).
+      if (this.items.length && this.items.every((t) => t.status === 'completed')) this.items = [];
+      const item = { id: String(this.nextId++), text: input.subject || '', status: 'pending', active: input.activeForm || '' };
+      this.items.push(item);
+      this.creates.set(block.id, item);
+      return true;
+    }
+    if (block.name === 'TaskUpdate') {
+      const i = this.items.findIndex((t) => t.id === String(input.taskId));
+      if (i < 0) return false;
+      if (input.status === 'deleted') { this.items.splice(i, 1); return true; }
+      const t = this.items[i];
+      if (input.status) t.status = input.status;
+      if (input.subject) t.text = input.subject;
+      if (input.activeForm) t.active = input.activeForm;
+      return true;
+    }
+    return false;
+  }
+
+  // Reconciles a TaskCreate id from its result, or drops the item if the call failed.
+  result(toolUseId, text, error = false) {
+    const item = this.creates.get(toolUseId);
+    if (!item) return false;
+    this.creates.delete(toolUseId);
+    if (error) {
+      const i = this.items.indexOf(item);
+      if (i < 0) return false;
+      this.items.splice(i, 1);
+      return true;
+    }
+    const m = /Task #(\d+)/.exec(text || '');
+    if (m && m[1] !== item.id) {
+      item.id = m[1];
+      this.nextId = Math.max(this.nextId, Number(m[1]) + 1);
+    }
+    return false;
+  }
+
+  event() {
+    return { type: 'todos', items: this.items.map((t) => ({ text: t.text, status: t.status, ...(t.active ? { active: t.active } : {}) })) };
+  }
 }
 
 // A subagent's own lines are not in the session file: Claude Code keeps them in
@@ -268,11 +347,11 @@ function subagentEvents(file) {
 // Conversation history as chat events, so a resumed session shows what came before.
 function readHistory(file) {
   let lines;
-  try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return { events: [], usage: null }; }
-  const { events, usage } = linesToEvents(lines, null, { n: 0 });
+  try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return { events: [], usage: null, todos: new TodoTracker() }; }
+  const { events, usage, todos } = linesToEvents(lines, null, { n: 0 });
   const subs = subagentEvents(file);
-  if (!subs.size) return { events, usage };
-  return { events: events.flatMap((e) => (e.type === 'tool' && subs.has(e.id) ? [e, ...subs.get(e.id)] : [e])), usage };
+  if (!subs.size) return { events, usage, todos };
+  return { events: events.flatMap((e) => (e.type === 'tool' && subs.has(e.id) ? [e, ...subs.get(e.id)] : [e])), usage, todos };
 }
 
 // ---------------------------------------------------------------------------
@@ -290,6 +369,8 @@ function toolSummary(name, input = {}) {
     case 'WebSearch': return input.query;
     case 'Task': case 'Agent': return input.description;
     case 'TodoWrite': return Array.isArray(input.todos) ? `${input.todos.length} items` : '';
+    case 'TaskCreate': return input.subject;
+    case 'TaskUpdate': return [input.taskId && `#${input.taskId}`, input.status || input.subject].filter(Boolean).join(' ');
     default: return Object.values(input).find((x) => typeof x === 'string') || '';
   }
 }
@@ -302,7 +383,7 @@ const TOOL_KINDS = {
   Bash: 'exec', PowerShell: 'exec',
   WebFetch: 'web', WebSearch: 'web',
   Task: 'subagent', Agent: 'subagent',
-  TodoWrite: 'todo',
+  TodoWrite: 'todo', TaskCreate: 'todo', TaskUpdate: 'todo', TaskGet: 'todo', TaskList: 'todo',
   AskUserQuestion: 'question',
 };
 const toolKind = (name) => TOOL_KINDS[name] || 'other';
@@ -371,12 +452,16 @@ class ClaudeChat {
     this.emit = opts.onEvent;
     this.proc = null;
     this.buf = '';
+    this.inflight = false;          // a user message is written and its turn has not ended
+    this.stacked = false;           // a second one was written meanwhile
+    this.heldEnd = null;
     this.pending = new Map();      // our control request id -> { resolve, reject }
     this.permissions = new Map();  // their request id -> can_use_tool request
     this.streamed = new Set();     // message ids whose text arrived as deltas
     this.currentMessages = new Map(); // parent tool id ('' = main agent) -> message id being streamed
     this.streamedThinking = new Set();
     this.supportsImage = opts.inlineImages !== false;
+    this.todos = new TodoTracker();
   }
 
   get sessionId() { return this.opts.sessionId; }
@@ -408,13 +493,22 @@ class ClaudeChat {
     if (file) {
       const history = readHistory(file);
       if (history.events.length) this.emit({ type: 'history', events: history.events });
+      this.todos = history.todos;
       const size = history.usage && contextWindows.get(history.usage.model);
       if (size) this.emit({ type: 'usage', used: history.usage.used, size });
     }
 
     // claude.exe (native installer) spawns directly; an npm install is a
     // claude.cmd shim, which Windows only runs through a shell.
-    const proc = spawn(command, args, { cwd, env, windowsHide: true, shell });
+    // Headless runs have no todo tools unless asked (see TodoTracker);
+    // CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS is stripped from shared shellEnv()
+    // for terminals, so headless chat opts back in to receive idle notifications.
+    const proc = spawn(command, args, {
+      cwd,
+      env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ...env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' },
+      windowsHide: true,
+      shell,
+    });
     this.proc = proc;
     proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', (chunk) => this.read(chunk));
@@ -424,6 +518,7 @@ class ClaudeChat {
     const finish = (code, error) => {
       if (this.proc !== proc) return;
       this.proc = null;
+      clearTimeout(this.idleTimer);
       this.rejectPending('Claude Code exited');
       this.opts.onExit({ code, error, stderr: stderr.trim() });
     };
@@ -502,10 +597,14 @@ class ClaudeChat {
           if (Array.isArray(msg.terminal_slash_commands)) this.emit({ type: 'term_only', names: msg.terminal_slash_commands });
         } else if (msg.subtype === 'status' && msg.status === 'compacting') {
           this.emit({ type: 'status', text: 'Compacting conversation…' });
+        } else if (msg.subtype === 'session_state_changed') {
+          if (msg.state === 'idle') this.flushTurnEnd();
+          else this.cancelHeldEnd();
         }
         break;
 
       case 'stream_event': {
+        this.cancelHeldEnd();
         const ev = msg.event || {};
         const cur = this.currentMessages;
         if (ev.type === 'message_start') cur.set(parent || '', ev.message && ev.message.id);
@@ -526,11 +625,13 @@ class ClaudeChat {
       }
 
       case 'assistant': {
+        this.cancelHeldEnd();
         const m = msg.message || {};
         if (!parent && m.usage && m.model !== '<synthetic>') this.lastRequest = { used: usedTokens(m.usage), model: m.model };
         (m.content || []).forEach((block, i) => {
           if (block.type === 'tool_use') {
             this.emit(toolEvent(block, parent));
+            if (!parent && this.todos.use(block)) this.emit(this.todos.event());
             this.emit({ type: 'status', text: `Running ${block.name}…` });
           } else if (block.type === 'thinking' && block.thinking && !this.streamedThinking.has(m.id)) {
             this.emit(tagged({ type: 'reasoning', key: `${m.id}:full${i}`, text: block.thinking }, parent));
@@ -543,11 +644,14 @@ class ClaudeChat {
       }
 
       case 'user': {
+        this.cancelHeldEnd();
         const content = msg.message && msg.message.content;
         if (Array.isArray(content)) {
           content.forEach((b) => {
             if (b.type === 'tool_result') {
-              this.emit(tagged({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output: contentText(b.content) }, parent));
+              const output = contentText(b.content);
+              this.emit(tagged({ type: 'tool_result', id: b.tool_use_id, error: !!b.is_error, output }, parent));
+              if (!parent && this.todos.result(b.tool_use_id, output, !!b.is_error)) this.emit(this.todos.event());
             }
           });
         }
@@ -556,6 +660,7 @@ class ClaudeChat {
       }
 
       case 'control_request':
+        this.cancelHeldEnd();
         if (msg.request && msg.request.subtype === 'can_use_tool') this.permission(msg);
         break;
 
@@ -567,7 +672,7 @@ class ClaudeChat {
         if (this.lastRequest && contextWindows.get(this.lastRequest.model)) {
           this.emit({ type: 'usage', used: this.lastRequest.used, size: contextWindows.get(this.lastRequest.model) });
         }
-        this.emit({ type: 'turn_end', error: msg.is_error ? (msg.result || `Error: ${msg.subtype}`) : null });
+        this.endTurn(msg.is_error ? (msg.result || `Error: ${msg.subtype}`) : null);
         break;
 
       default:
@@ -652,7 +757,36 @@ class ClaudeChat {
     this.pending.clear();
   }
 
+  // A message written while a turn runs is either folded into that turn (one
+  // `result`) or run as a follow-up turn (two `result`s), depending on timing.
+  // The reply is not known in advance, so with several messages in flight
+  // turn_end waits for the CLI's `session_state_changed: idle`.
+  endTurn(error) {
+    if (!this.stacked) { this.inflight = false; this.emit({ type: 'turn_end', error }); return; }
+    this.heldEnd = { error };
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => this.flushTurnEnd(), 4000); // idle never came: do not stay busy forever
+  }
+
+  cancelHeldEnd() {
+    if (!this.heldEnd) return;
+    clearTimeout(this.idleTimer);
+    this.heldEnd = null;
+  }
+
+  flushTurnEnd() {
+    clearTimeout(this.idleTimer);
+    const end = this.heldEnd;
+    if (!end) return;
+    this.heldEnd = null;
+    this.stacked = false;
+    this.inflight = false;
+    this.emit({ type: 'turn_end', error: end.error });
+  }
+
   send(text, images = []) {
+    if (this.inflight) { this.stacked = true; this.cancelHeldEnd(); } // a result held for idle is no longer the last one
+    this.inflight = true;
     const imgs = Array.isArray(images) ? images.filter((i) => i && i.data) : [];
     if (!imgs.length) return this.write({ type: 'user', message: { role: 'user', content: text } });
     const inline = [];
@@ -682,6 +816,8 @@ class ClaudeChat {
     const p = this.proc;
     if (!p) return;
     this.proc = null;
+    clearTimeout(this.idleTimer);
+    this.heldEnd = null;
     this.rejectPending('Session stopped');
     try { p.stdin.end(); } catch { /* ignore */ }
     try { p.kill(); } catch { /* ignore */ }
