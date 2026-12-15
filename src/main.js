@@ -78,6 +78,17 @@ if (!app.requestSingleInstanceLock()) {
   process.exit(0);
 }
 
+// Test instances started with --offscreen-test stay out of the user's way:
+// placed left of every display, never on top, never focused. Drive them over
+// CDP; Emulation.setFocusEmulationEnabled makes the page act as focused.
+const OFFSCREEN_TEST = app.commandLine.hasSwitch('offscreen-test');
+if (OFFSCREEN_TEST) {
+  // An off-screen window counts as occluded, which would pause painting.
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-background-timer-throttling');
+}
+
 let win = null;
 let tray = null;
 let quitting = false;
@@ -129,6 +140,10 @@ function defaultBounds() {
   const margin = 8;
   const width = Math.max(420, Math.round(workArea.width * 0.29));
   const height = Math.max(360, Math.round(workArea.height * 0.68));
+  if (OFFSCREEN_TEST) {
+    const left = Math.min(...screen.getAllDisplays().map((d) => d.bounds.x));
+    return { width, height, x: left - width - 200, y: workArea.y };
+  }
   return {
     width,
     height,
@@ -152,7 +167,7 @@ function createWindow() {
     frame: false,
     show: false,
     backgroundColor: '#1a1a1a',
-    alwaysOnTop: config.alwaysOnTop,
+    alwaysOnTop: config.alwaysOnTop && !OFFSCREEN_TEST,
     skipTaskbar: config.skipTaskbar,
     title: 'Floating Terminal',
     webPreferences: {
@@ -160,18 +175,20 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: !OFFSCREEN_TEST,
     },
   });
 
   // Must be applied before the window is first shown.
   applyCaptureProtection();
-  if (config.alwaysOnTop) win.setAlwaysOnTop(true, 'screen-saver');
+  if (config.alwaysOnTop && !OFFSCREEN_TEST) win.setAlwaysOnTop(true, 'screen-saver');
   win.setOpacity(config.opacity);
 
   win.loadFile(path.join(__dirname, 'index.html'));
 
   win.once('ready-to-show', () => {
     applyCaptureProtection();
+    if (OFFSCREEN_TEST) { win.showInactive(); return; }
     win.show();
     win.focus();
   });
@@ -220,8 +237,8 @@ function showWindow() {
   stopWinFade();
   const fadeIn = !win.isVisible() || win.getOpacity() < config.opacity;
   if (!win.isVisible()) win.setOpacity(0);
-  win.show();
-  win.focus();
+  if (OFFSCREEN_TEST) win.showInactive();
+  else { win.show(); win.focus(); }
   win.webContents.send('focus-terminal');
   if (fadeIn) {
     const from = win.getOpacity();
