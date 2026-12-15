@@ -20,9 +20,12 @@
 //   meta {models, model, effort, modes, mode, commands}
 //   history {events}             earlier conversation, rendered without animation
 //   user {text}                  a user message (history only)
-//   text {key, delta | text, plain?}   assistant text, streamed or whole
+//   text {key, delta | text, plain?, parent?}   assistant text, streamed or whole
 //   status {text}                what the agent is doing right now
-//   tool {id, name, kind, summary, input} / tool_result {id, error, output}
+//   tool {id, name, kind, summary, input, parent?} / tool_result {id, error, output, parent?}
+//                                parent (also on text): id of the subagent tool call whose own
+//                                activity this is; absent for the main agent. Always sent after
+//                                the tool event of that parent.
 //                                kind: read | search | edit | exec | web | subagent |
 //                                todo | question | other. Claude maps tool names,
 //                                Antigravity maps the ACP tool kind. The transcript

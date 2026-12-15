@@ -384,6 +384,13 @@ kbd {
 .tool-group-list > .tool:last-child { margin-bottom: 0; }
 .tool-extra:empty, .tool-children:empty { display: none; }
 .tool-children { padding: 0 8px 6px; }
+/* Subagents: nested rows and folded text inside a subagent tool line */
+.tool-count { margin-left: auto; flex: 0 0 auto; color: var(--muted); font-size: 0.9em; }
+.tool-children .tool-group { margin: 6px 0 0; }
+.sub-text { margin: 6px 0 0; border: 1px solid var(--border-soft); border-radius: 8px; }
+.sub-text > summary { display: flex; align-items: center; gap: 6px; padding: 4px 10px; cursor: pointer; list-style: none; user-select: none; min-width: 0; }
+.sub-text > summary::-webkit-details-marker { display: none; }
+.sub-text > .md { border-top: 1px solid var(--border-soft); padding: 8px 10px; }
 .tool-more {
   margin-top: 4px;
   background: none;
