@@ -25,6 +25,8 @@
 //                                Antigravity maps the ACP tool kind. The transcript
 //                                groups consecutive tools between two texts by kind.
 //   permission {requestId, title, detail, options:[{id,label,kind,primary}]}
+//   usage {used, size}           context window fill in tokens: what the next request
+//                                will carry, and the window size. Not sent while unknown.
 //   mode {mode} / model_resolved {resolved} / commands {commands} / term_only {names}
 //   info {model, cwd} / title {title} / notice {text, error}
 //   turn_end {error, stopped}

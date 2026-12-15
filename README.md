@@ -14,7 +14,7 @@ Tab agent bisa ditampilkan sebagai **Chat** atau **Terminal** (tombol *Chat / Te
 
 Tab dan percakapannya diingat: saat aplikasi dibuka lagi, setiap tab melanjutkan percakapannya.
 
-**Chat** berjalan di atas CLI resmi masing-masing agent (Claude Code headless stream-json; Antigravity lewat `agy acp`), jadi login akun masing-masing yang dipakai, tanpa API key. Jawaban dirender sebagai markdown (code block ada tombol *Copy*), tool call tampil sebagai kartu, permintaan izin muncul sebagai tombol (*Allow / Deny*, dst.). `■` atau `Esc` menghentikan agent; `＋ New` / `Ctrl+N` memulai percakapan baru di tab itu.
+**Chat** berjalan di atas CLI resmi masing-masing agent (Claude Code headless stream-json; Antigravity lewat `agy acp`), jadi login akun masing-masing yang dipakai, tanpa API key. Jawaban dirender sebagai markdown (code block ada tombol *Copy*), tool call tampil sebagai kartu, permintaan izin muncul sebagai tombol (*Allow / Deny*, dst.). `■` atau `Esc` menghentikan agent; `Ctrl+N`, tombol pensil di title bar, atau klik kanan tab (*New conversation*) memulai percakapan baru di tab itu. Kontrol chat (mode izin, model/effort, meter konteks, kirim/stop) ada di footer kotak pesan; meter konteks menampilkan perkiraan isi context window dari respons terakhir.
 
 Bar di atas Chat:
 
