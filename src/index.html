@@ -49,7 +49,7 @@
         </div>
       </div>
       <div class="composer-top">
-        <div data-slot="queue"></div>
+        <div data-slot="queue" data-ref="queue" hidden></div>
         <div data-slot="todo"></div>
       </div>
       <div class="slash-menu" data-ref="slash" role="listbox" hidden></div>
@@ -99,8 +99,9 @@
         <tr><td><kbd>Ctrl+Shift+↑</kbd> / <kbd>↓</kbd></td><td>More / less opaque</td></tr>
         <tr><td><kbd>Ctrl+=</kbd> / <kbd>Ctrl+-</kbd> / <kbd>Ctrl+0</kbd></td><td>Font bigger / smaller / reset</td></tr>
         <tr><th colspan="2">Chat</th></tr>
-        <tr><td><kbd>Enter</kbd> / <kbd>Shift+Enter</kbd></td><td>Send / new line</td></tr>
-        <tr><td><kbd>Esc</kbd></td><td>Stop the agent while it is working (closes the find bar first)</td></tr>
+        <tr><td><kbd>Enter</kbd> / <kbd>Shift+Enter</kbd></td><td>Send (or queue while working) / new line</td></tr>
+        <tr><td><kbd>Ctrl+Enter</kbd></td><td>Steer Claude while it is working</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>Stop the agent while it is working (closes a menu or find bar first)</td></tr>
         <tr><td><kbd>Ctrl+F</kbd></td><td>Find in chat (<kbd>Enter</kbd> / <kbd>Shift+Enter</kbd> next / previous)</td></tr>
         <tr><td><kbd>Ctrl+N</kbd></td><td>New conversation in this tab (also the title bar button and right-click on a tab)</td></tr>
         <tr><td><kbd>Shift+Tab</kbd></td><td>Next permission mode</td></tr>
@@ -129,6 +130,7 @@
   <script src="chat-diff.js"></script>
   <script src="chat-transcript.js"></script>
   <script src="chat-nav.js"></script>
+  <script src="chat-queue.js"></script>
   <script src="chat-chips.js"></script>
   <script src="chat-composer.js"></script>
   <script src="chat-todos.js"></script>

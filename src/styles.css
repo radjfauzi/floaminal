@@ -785,7 +785,7 @@ kbd {
 @media (prefers-reduced-motion: reduce) { .todo-in_progress .todo-mark { animation: none; } }
 
 /* Composer: text on top, controls in a footer row. The queue and todo slots
-   above it stay empty (zero height) until the tickets that fill them land. */
+   above it take no space while empty. */
 .composer-top { flex: 0 0 auto; margin: 0 10px; }
 .composer-top:empty { display: none; }
 .composer {
@@ -800,6 +800,23 @@ kbd {
   border-radius: 12px;
 }
 .composer:focus-within { border-color: var(--border-focus); }
+
+/* Queue of messages typed while the agent works */
+.queue { margin-top: 4px; padding: 4px 6px; background: var(--surface-tool); border: 1px solid var(--border-soft); border-radius: 10px; font-size: 12px; }
+.queue-head { display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 0 2px 2px; }
+.queue-head .spacer { flex: 1 1 0; }
+.queue-list { display: flex; flex-direction: column; max-height: 132px; overflow-y: auto; }
+.queue-row { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; border-radius: 6px; }
+.queue-row.dragging { background: var(--surface-tab-hover); }
+.queue-row.dragging .queue-grip { cursor: grabbing; }
+.queue-grip { flex: 0 0 auto; width: 14px; color: var(--muted); cursor: grab; user-select: none; letter-spacing: -2px; line-height: 1.5; touch-action: none; }
+.queue-text { flex: 1 1 0; min-width: 0; line-height: 1.5; cursor: text; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.queue-edit { flex: 1 1 0; min-width: 0; resize: none; font: inherit; line-height: 1.5; color: var(--fg); background: var(--surface-input); border: 1px solid var(--border-focus); border-radius: 6px; outline: none; padding: 1px 4px; }
+.queue-btn { flex: 0 0 auto; border: none; background: transparent; color: var(--muted); font: inherit; cursor: pointer; padding: 0 4px; border-radius: 5px; }
+.queue-btn:hover { color: var(--fg); background: var(--surface-button); }
+.queue-btn.primary { color: var(--on-accent); background: var(--accent); }
+.queue-btn.primary:hover { background: var(--accent-hover); color: var(--on-accent); }
+.queue-btn.icon { font-size: 11px; line-height: 1.6; }
 .prompt {
   resize: none;
   background: transparent;

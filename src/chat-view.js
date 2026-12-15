@@ -5,6 +5,7 @@
 // This file only wires the three parts together and routes events to them:
 //   ChatTranscript  (chat-transcript.js)  the scrolling messages and cards
 //   ChatComposer    (chat-composer.js)    the message box, "/" and "@" menus, chips (chat-chips.js) and its keys
+//   ChatQueue       (chat-queue.js)       messages typed while the agent works
 //   ChatNav         (chat-nav.js)         find in chat, jump to latest
 //   ChatTodos       (chat-todos.js)       task list panel above the composer
 //   ChatControls    (chat-controls.js)    mode, model, effort, context meter (composer footer)
@@ -46,11 +47,15 @@
       this.todos = new ChatTodos(this.el.querySelector('[data-slot="todo"]'));
       this.nav = new ChatNav(this.el, ref.messages, this.transcript);
       this.composer = new ChatComposer(ref, {
-        submit: (text) => this.send(text),
+        submit: (text, opts) => this.submit(text, opts),
         stop: () => this.stop(),
         cycleMode: () => this.controls.cycleMode(),
         tabId: tab.id,
         dir: () => this.tab.dir || cfg.cwd,
+      });
+      this.queue = new ChatQueue(ref.queue, tab.id, {
+        sendNext: (text) => this.send(text, { fromQueue: true }),
+        restoreFocus: () => this.composer.focus(),
       });
       this.controls = new ChatControls(ref, {
         tabId: tab.id,
@@ -66,6 +71,7 @@
     start() { window.api.chatStart(this.tab.id); }
 
     dispose() {
+      this.queue.park();
       this.composer.dispose();
       this.el.remove();
     }
@@ -80,6 +86,10 @@
       this.transcript.setWorking(on);
       this.todos.setBusy(on);
       this.composer.setBusy(on);
+      this.queue.setBusy(on);
+      this.composer.ref.prompt.title = on
+        ? (this.canSteer() ? 'Enter queues the message, Ctrl+Enter steers' : 'Enter queues the message')
+        : 'Enter to send, Shift+Enter for a new line';
       if (!on) this.stopping = false;
     }
 
@@ -108,7 +118,11 @@
           this.controls.applyTypedSetting(!ev.error && !this.stopping && !ev.stopped);
           if (this.stopping || ev.stopped) this.transcript.addNote('Stopped.');
           else if (ev.error) this.transcript.addNote(ev.error, 'error');
-          this.setBusy(false);
+          {
+            const normal = !this.stopping && !ev.stopped && !ev.error;
+            this.setBusy(false);
+            this.queue.turnEnded(normal);
+          }
           break;
         case 'exit': this.exited(ev); break;
         default: break;
@@ -119,6 +133,7 @@
       this.transcript.closePermissions();
       const wasBusy = this.busy;
       this.setBusy(false);
+      this.queue.turnEnded(false);
       if (error) this.transcript.addNote(error, 'error');
       else if (wasBusy || code) {
         const tail = stderr ? `\n${stderr.split('\n').slice(-4).join('\n')}` : '';
@@ -129,17 +144,40 @@
     openFind() { this.nav.openFind(); }
     findOpen() { return this.nav.isFindOpen(); }
     closeFind() { this.nav.closeFind(); }
+    menuOpen() { return !this.composer.ref.slash.hidden; }
+    closeMenu() { this.composer.closeMenu(); }
+    cardFocused() {
+      const a = document.activeElement;
+      return !!(a && this.el.contains(a) && a.closest('.permission, .question:not(.answered)'));
+    }
+    focusPrompt() { this.composer.focus(); }
 
     // ---- user actions ---------------------------------------------------------------
-    send(text) {
+    // Claude folds a message written mid-turn into the running turn (probe in
+    // CLAUDE.md); Antigravity has no such thing, so there Ctrl+Enter queues too.
+    canSteer() { return this.tab.agent === 'claude'; }
+
+    // What Enter / Ctrl+Enter / the send button mean: send when idle, otherwise
+    // queue (or steer).
+    submit(text, { steer = false } = {}) {
       const allow = this.transcript.pendingPrimary();
       if (!text && allow) { allow.click(); return; }
-      if (!text || this.busy) return;
+      if (!text) return;
+      if (!this.busy) { this.send(text); return; }
+      if (steer && this.canSteer() && !this.stopping) { this.send(text, { steer: true }); return; }
+      this.queue.add(text);
+      this.composer.clear();
+    }
+
+    send(text, { steer = false, fromQueue = false } = {}) {
+      if (!text || (this.busy && !steer)) return;
+      if (!fromQueue) this.queue.released();
       this.transcript.addUser(text);
       this.transcript.scrollToBottom();
       this.controls.noteTypedSetting(text);
-      this.composer.clear();
-      this.setBusy(true);
+      // A queued item drains on its own; the box may hold a draft the user is still typing.
+      if (!fromQueue) this.composer.clear();
+      if (!steer) this.setBusy(true);
       window.api.chatSend(this.tab.id, text);
     }
 
@@ -153,6 +191,7 @@
 
     newChat() {
       this.transcript.closePermissions();
+      this.queue.clear();
       window.api.newConversation(this.tab.id);
       this.transcript.clear();
       this.todos.clear();
