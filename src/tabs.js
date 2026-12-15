@@ -26,7 +26,7 @@ const SESSION_ENV = [
   'CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS', 'CLAUDE_CODE_ARTIFACT',
 ];
 
-function createTabs({ app, getConfig, saveConfig, send }) {
+function createTabs({ app, getConfig, saveConfig, send, catalog }) {
   const TABS_PATH = path.join(app.getPath('userData'), 'tabs.json');
   const runtimes = new Map(); // tab id -> { pty, chat, termStartedAt, detectSince }
   let tabs = [];
@@ -58,8 +58,8 @@ function createTabs({ app, getConfig, saveConfig, send }) {
     try {
       const data = {
         active,
-        tabs: tabs.map(({ id, kind, agent, profile, view, sessionId, mode, sessionTitle, cwd }) =>
-          ({ id, kind, agent, profile, view, sessionId, mode, sessionTitle, cwd })),
+        tabs: tabs.map(({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd }) =>
+          ({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd })),
       };
       fs.writeFileSync(TABS_PATH, JSON.stringify(data, null, 2));
     } catch (err) {
@@ -88,7 +88,9 @@ function createTabs({ app, getConfig, saveConfig, send }) {
     const cwd = spec.cwd && isDir(spec.cwd) ? path.resolve(spec.cwd) : undefined;
     if (spec.profile || spec.kind === 'shell') {
       const profile = spec.profile || profiles()[0].name;
-      return { id, kind: 'shell', profile, view: 'terminal', cwd };
+      // `command` is set for a Terminal-only agent from the picker: a shell tab
+      // that runs the agent's command (no session continuity).
+      return { id, kind: 'shell', profile, command: spec.command || undefined, view: 'terminal', cwd };
     }
     const agent = agents.get(spec.agent) || agents.get('claude');
     return {
@@ -180,7 +182,7 @@ function createTabs({ app, getConfig, saveConfig, send }) {
     if (t.kind === 'shell') {
       const p = profiles().find((x) => x.name === t.profile) || profiles()[0];
       if (p.shell) { shell = p.shell; args = [...(p.shellArgs || [])]; }
-      startup = p.command || '';
+      startup = t.command ? commandLine(shell, t.command, []) : (p.command || '');
     } else {
       const prefs = agentPrefs(t);
       if (!t.sessionId) t.sessionId = prefs.agent.newSessionId();
@@ -274,6 +276,19 @@ function createTabs({ app, getConfig, saveConfig, send }) {
     stopPty(t);
   }
 
+  // The picker asks for a Terminal-only agent by catalog id; the command comes
+  // from detection in the main process, never from the renderer.
+  function resolveSpec(spec) {
+    const s = { ...(spec || {}) };
+    delete s.command;
+    if (s.terminalAgent) {
+      const a = catalog.get(s.terminalAgent);
+      if (!a) return null;
+      return { kind: 'shell', profile: a.shortLabel, command: a.command, cwd: s.cwd };
+    }
+    return s;
+  }
+
   // ---- tab operations ------------------------------------------------------------
   function addTab(spec, activate = true) {
     const t = makeTab(spec);
@@ -320,10 +335,20 @@ function createTabs({ app, getConfig, saveConfig, send }) {
   ipcMain.handle('tabs:init', () => ({
     tabs: tabs.map(publicTab),
     active,
-    agents: Object.values(agents.AGENTS).map((a) => ({ id: a.id, label: a.label, shortLabel: a.shortLabel })),
-    profiles: profiles().map((p) => ({ name: p.name })),
   }));
-  ipcMain.handle('tab:new', (_e, spec) => publicTab(addTab(spec || {})));
+  // Picker data: the cached detection result comes back at once; the renderer
+  // then awaits picker:refresh for a fresh one. Nothing here waits on disk.
+  const pickerData = () => ({
+    agents: catalog.list().map(({ command, adapter, ...a }) => a),
+    profiles: profiles().map((p) => ({ name: p.name })),
+  });
+  ipcMain.handle('picker:cached', () => pickerData());
+  ipcMain.handle('picker:refresh', async () => { await catalog.refresh(); return pickerData(); });
+  ipcMain.handle('tab:new', async (_e, spec) => {
+    if (spec && spec.terminalAgent && !catalog.get(spec.terminalAgent)) await catalog.refresh();
+    const resolved = resolveSpec(spec);
+    return resolved ? publicTab(addTab(resolved)) : null;
+  });
   ipcMain.on('tab:close', (_e, id) => closeTab(id));
   ipcMain.on('tab:activate', (_e, id) => { if (find(id)) { active = id; save(); } });
   ipcMain.on('tab:move', (_e, { id, to }) => {
@@ -383,11 +408,12 @@ function createTabs({ app, getConfig, saveConfig, send }) {
   return {
     // From the tray / main process: open a tab and show it in the window.
     openTab(spec) {
-      const t = addTab(spec);
+      const resolved = resolveSpec(spec);
+      if (!resolved) return;
+      const t = addTab(resolved);
       send('tab:added', publicTab(t));
     },
     profiles,
-    agentList: () => Object.values(agents.AGENTS),
     // Monochrome changes the environment, so running terminals restart (agent
     // terminals continue their conversation).
     restartTerminals() {

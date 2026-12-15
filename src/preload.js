@@ -17,6 +17,12 @@ contextBridge.exposeInMainWorld('api', {
   onTabChanged: (fn) => on('tab:changed', fn),
   onToggleView: (fn) => on('toggle-view', fn),
 
+  // new-tab picker
+  pickerCached: () => ipcRenderer.invoke('picker:cached'),
+  pickerRefresh: () => ipcRenderer.invoke('picker:refresh'),
+  openConfig: () => ipcRenderer.send('open-config'),
+  onOpenPicker: (fn) => on('open-picker', fn),
+
   // terminal (per tab)
   ptyStart: (tabId, cols, rows) => ipcRenderer.send('pty:start', { tabId, cols, rows }),
   ptyInput: (tabId, data) => ipcRenderer.send('pty:input', { tabId, data }),
