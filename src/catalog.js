@@ -110,8 +110,11 @@ function createCatalog({ getConfig }) {
 
   // Detection runs in the background; callers that need a fresh answer await
   // refresh(), everything else reads the cached list.
-  function refresh() {
+  // force: the config changed, so a detection already running is stale; run
+  // another one after it.
+  function refresh(force) {
     if (!pending) pending = detect().finally(() => { pending = null; });
+    else if (force) return pending.then(() => detect());
     return pending;
   }
 

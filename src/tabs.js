@@ -26,7 +26,7 @@ const SESSION_ENV = [
   'CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS', 'CLAUDE_CODE_ARTIFACT',
 ];
 
-function createTabs({ app, getConfig, saveConfig, send, catalog }) {
+function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
   const TABS_PATH = path.join(app.getPath('userData'), 'tabs.json');
   const runtimes = new Map(); // tab id -> { pty, chat, termStartedAt, detectSince }
   let tabs = [];
@@ -249,6 +249,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog }) {
         if (r.chat !== session) return;
         if (ev.type === 'session' && ev.id && ev.id !== t.sessionId) { t.sessionId = ev.id; changed(t); }
         if (ev.type === 'mode' || (ev.type === 'meta' && ev.mode)) t.mode = ev.mode;
+        if (ev.type === 'meta' && onMeta) onMeta(t.agent, ev);
         if (ev.type === 'title' && ev.title && ev.title !== t.sessionTitle) { t.sessionTitle = ev.title; changed(t); }
         send('chat:event', t.id, ev);
       },

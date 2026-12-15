@@ -41,6 +41,14 @@ Windows 10 2004+/11 terminal that floats always-on-top and is excluded from scre
 - `src/catalog.js` lists known agent CLIs (id, label, commands, logo path, chat adapter or none). `createCatalog().refresh()` finds installed ones asynchronously (PATH x PATHEXT; `claudeCommand` / `agyCommand` / `agentCommands.<id>` in config.json are used alone) and caches; the picker (IPC `picker:cached` then `picker:refresh`) and the tray read the cache. A Terminal-only agent opens as `{terminalAgent: id}`: a shell tab whose `command` main resolves (the renderer cannot set it).
 - Picker slots for later tickets: `data-slot="header"` (folder) and `data-slot="recent"`.
 
+## Agent settings panel (src/settings.js, src/settings-panel.js)
+
+- Opened by the picker footer "Agent settings…" and tray → Agent settings… (`open-settings`); overlay `#settings`, closes with Esc, Ctrl+Enter saves, Tab stays inside it. "Open config file" is a link in its footer.
+- IPC `settings:get` (snapshot: per catalog agent command/model/effort/mode + choices + resolved path; profiles), `settings:check` (resolve one command on PATH), `settings:save`. Save mutates the live `config` in place, calls `saveConfig()`, then `catalog.refresh(true)` when an agent command changed (`force` queues a second detection after one already running). Everything reads config at use time, so new tabs/conversations and the picker/tray (`onChanged` rebuilds the tray) pick it up without a restart; running chats keep their values.
+- Keys: chat agents use their adapter's `configKeys`; Terminal-only agents use `agentCommands.<id>` (empty removes the key). Model `default` is stored as empty. Profiles: name unique and required, at least one; `shell` set => `shellArgs` kept (space separated, double quotes group), else both dropped.
+- Model/effort/mode suggestions come from the last chat `meta` event, recorded by `settings.recordMeta` (hooked in `startChat` via `createTabs({ onMeta })`) into `<userData>/agent-meta.json`; static fallbacks until an agent has run. Free text always works. No agent process is spawned for the panel.
+- A command that does not resolve on PATH is flagged inline ("Not found on PATH") but can still be saved.
+
 ## Agents (src/agents/*.js)
 
 - Adapter contract and the generic chat event list are documented at the top of `src/agents/index.js`. The chat view only knows those events. It is split into parts loaded from `index.html` (order matters): `chat-dom.js` (`el`, `option`), `chat-transcript.js` (messages and cards; a new block type = one entry in its `renderers` map, used by live events and history replay), `chat-composer.js` (textarea, send/stop button, `/` menu and all keys typed in the box), `chat-controls.js` (session dot, model/effort/mode bar, typed `/model` mirroring), `chat-view.js` (wires the three, routes events, font size). Chat colours and fonts are tokens on `:root` in `styles.css`.
