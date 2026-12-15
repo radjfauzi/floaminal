@@ -421,6 +421,32 @@ kbd {
 .jump-latest .new-mark { color: var(--on-accent); background: var(--accent); border-radius: 8px; padding: 0 6px; font-weight: 600; }
 .jump-latest .new-mark[hidden] { display: none; }
 
+/* Reasoning: collapsed block, latest line as preview while streaming */
+.reasoning { margin: 0 0 8px; font-size: 0.92em; color: var(--fg-soft); }
+.reasoning > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  min-width: 0;
+}
+.reasoning > summary::-webkit-details-marker { display: none; }
+.reasoning > summary::before { content: '›'; color: var(--muted); transition: transform .12s; }
+.reasoning[open] > summary::before { transform: rotate(90deg); }
+.reasoning-label { font-style: italic; flex: none; }
+.reasoning-preview { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.reasoning:not(.live) .reasoning-preview, .reasoning[open] .reasoning-preview { display: none; }
+.reasoning.live .reasoning-label { animation: pulse 1.4s ease-in-out infinite; }
+.reasoning-body {
+  margin: 4px 0 0 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border-soft);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
 /* Tool groups: one row per run of tool calls, one nested line per tool */
 .tool-group {
   margin: 0 0 8px;
