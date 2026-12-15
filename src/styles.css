@@ -507,6 +507,34 @@ kbd {
 }
 .tool-body .tool-output { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border-dash); color: var(--fg-soft); }
 
+/* Diffs of file edits (src/chat-diff.js) */
+.diffs { --diff-add-bg: #1f2d1d; --diff-add-fg: #9fd08a; --diff-del-bg: #331c1a; --diff-del-fg: #e8978d; padding: 0 8px 6px; }
+.diff { margin-top: 6px; border: 1px solid var(--border-soft); border-radius: 6px; background: var(--surface-code); overflow: hidden; }
+.diff-head { display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-bottom: 1px solid var(--border-soft); min-width: 0; }
+.diff-path { flex: 1 1 auto; min-width: 0; display: flex; white-space: nowrap; font: 0.9em var(--font-mono); }
+.diff-dir { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.diff-name { color: var(--fg); font-weight: 600; flex: 0 0 auto; }
+.diff-stat { flex: 0 0 auto; display: flex; gap: 6px; font: 0.9em var(--font-mono); }
+.diff-stat .add { color: var(--diff-add-fg); }
+.diff-stat .del { color: var(--diff-del-fg); }
+.diff-badge { flex: 0 0 auto; font-size: 0.8em; color: var(--diff-add-fg); border: 1px solid var(--mode-edits-border); border-radius: 8px; padding: 0 6px; }
+.diff-copy { flex: 0 0 auto; background: var(--surface-chip); border: 1px solid var(--border); color: var(--muted); border-radius: 4px; font: 11px var(--font-ui); padding: 1px 6px; cursor: pointer; }
+.diff-copy:hover { color: var(--fg); }
+.diff-scroll { overflow-x: auto; }
+.diff-lines { min-width: max-content; font: 0.9em/1.5 var(--font-mono); }
+.diff-row { display: flex; white-space: pre; }
+.diff-row[hidden] { display: none; }
+.diff-sign { flex: 0 0 1.6em; text-align: center; user-select: none; color: var(--muted); }
+.diff-text { flex: 1 0 auto; padding-right: 10px; }
+.diff-row.add { background: var(--diff-add-bg); }
+.diff-row.add .diff-sign { color: var(--diff-add-fg); }
+.diff-row.del { background: var(--diff-del-bg); }
+.diff-row.del .diff-sign { color: var(--diff-del-fg); }
+.diff-row.ctx { color: var(--fg-soft); }
+.diff-row.gap { color: var(--muted); justify-content: center; background: var(--surface-detail); }
+.tool.has-diff:not(.failed) > .tool-body { display: none; }  /* the diff replaces the raw input */
+.diff-more { display: block; padding: 3px 8px; border-top: 1px solid var(--border-soft); }
+
 /* Permission prompt */
 .permission {
   margin: 0 0 10px;

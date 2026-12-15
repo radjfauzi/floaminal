@@ -242,10 +242,27 @@ const TOOL_KINDS = {
 };
 const toolKind = (name) => TOOL_KINDS[name] || 'other';
 
+// File edits as generic diffs (see src/agents/index.js). Edit/MultiEdit carry only
+// the replaced fragments; Write carries the whole new content (old one unknown).
+function toolDiffs(name, input = {}) {
+  const path = input.file_path;
+  if (!path) return null;
+  if (name === 'Edit' && typeof input.new_string === 'string') {
+    return [{ path, oldText: input.old_string || '', newText: input.new_string, snippet: true }];
+  }
+  if (name === 'MultiEdit' && Array.isArray(input.edits)) {
+    return input.edits.map((e) => ({ path, oldText: e.old_string || '', newText: e.new_string || '', snippet: true }));
+  }
+  if (name === 'Write' && typeof input.content === 'string') return [{ path, oldText: null, newText: input.content }];
+  return null;
+}
+
 function toolEvent(block) {
   // The question card draws this one, not a tool row.
   if (block.name === 'AskUserQuestion') return questionEvent(block.id, block.input, null);
+  const diffs = toolDiffs(block.name, block.input);
   return {
+    ...(diffs ? { diffs } : {}),
     type: 'tool',
     id: block.id,
     name: block.name,
