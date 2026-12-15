@@ -18,7 +18,7 @@
   marked.use({ renderer: { html: (token) => escapeHtml(typeof token === 'string' ? token : token.text) } });
 
   // Event types replayed from an earlier conversation.
-  const HISTORY_TYPES = ['user', 'text', 'tool', 'tool_result'];
+  const HISTORY_TYPES = ['user', 'text', 'tool', 'tool_result', 'question'];
 
   // Group summary: "Reading 4 files, running 2 commands…" while live,
   // "Read 4 files, ran 2 commands" when done. [live verb, done verb, noun, plural]
@@ -57,6 +57,7 @@
       this.toolCards = new Map();
       this.group = null; // open tool group
       this.openPermissions = new Map(); // close callback -> primary button
+      this.questionCards = new Map();   // tool use id -> { root, questions, settled }
 
       this.working = el('div', 'working');
       this.working.append(el('span', 'pulse'), el('span', 'working-text', 'Working…'));
@@ -78,6 +79,7 @@
         tool: (ev) => this.tool(ev),
         tool_result: (ev) => this.toolResult(ev),
         permission: (ev) => this.permission(ev),
+        question: (ev) => this.question(ev),
         notice: (ev) => this.addNote(ev.text, ev.error ? 'error' : ''),
       };
     }
@@ -105,6 +107,7 @@
       this.textBlocks.clear();
       this.toolCards.clear();
       this.group = null;
+      this.questionCards.clear();
       [...this.ref.messages.children].forEach((c) => {
         if (c !== this.ref.empty && c !== this.working) c.remove();
       });
@@ -220,6 +223,8 @@
     }
 
     toolResult(ev) {
+      const q = this.questionCards.get(ev.id);
+      if (q) { this.settleQuestion(q, ev.output); return; }
       const card = this.toolCards.get(ev.id);
       if (!card) return;
       card.state = ev.error ? 'failed' : 'done';
@@ -309,6 +314,58 @@
       this.scrollToBottom();
       this.setWorkingText('Waiting for your answer…');
       if (primary) primary.focus();
+    }
+
+    // Claude's AskUserQuestion. Live (requestId) it is an interactive card; in
+    // history it is the compact record, filled in from the tool result.
+    question(ev) {
+      if (!ev.questions.length) return;
+      // The assistant message shows the question before the permission request
+      // that makes it answerable arrives; the interactive card replaces the static one.
+      const before = this.questionCards.get(ev.id);
+      if (before && (before.live || !ev.requestId)) return;
+      // A question splits the turn like text does: later tools start a new group.
+      this.closeGroup();
+      const entry = { questions: ev.questions, settled: false, root: null, live: !!ev.requestId };
+      this.questionCards.set(ev.id, entry);
+      if (!ev.requestId) {
+        entry.root = this.append(ChatQuestion.summary(ev.questions, null));
+        return;
+      }
+      const card = ChatQuestion.create(ev, (answers) => {
+        window.api.chatAnswer(this.host.tabId, ev.requestId, answers);
+        this.openPermissions.delete(close);
+        entry.settled = true;
+        const compact = ChatQuestion.summary(ev.questions, answers || {});
+        entry.root.replaceWith(compact);
+        entry.root = compact;
+        this.setWorkingText('Working…');
+        this.host.answered();
+      });
+      const close = () => {
+        if (entry.settled) return;
+        card.cancel();
+        entry.settled = true;
+        const compact = ChatQuestion.summary(ev.questions, {}, 'Cancelled');
+        entry.root.replaceWith(compact);
+        entry.root = compact;
+      };
+      if (before) { before.root.replaceWith(card.root); entry.root = card.root; } else entry.root = this.append(card.root);
+      // pendingPrimary() users call focus()/click(); an empty Enter in the composer must not pick an answer.
+      this.openPermissions.set(close, { focus: () => card.focus(), click() {} });
+      this.scrollToBottom();
+      this.setWorkingText('Waiting for your answer…');
+      card.focus();
+    }
+
+    settleQuestion(entry, output) {
+      if (entry.settled) return;
+      entry.settled = true;
+      const answers = ChatQuestion.parseAnswers(output);
+      const found = Object.keys(answers).length > 0;
+      const compact = ChatQuestion.summary(entry.questions, found ? answers : {}, found ? '' : String(output || '').split('\n')[0]);
+      entry.root.replaceWith(compact);
+      entry.root = compact;
     }
 
     closePermissions() {

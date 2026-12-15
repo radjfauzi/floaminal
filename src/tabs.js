@@ -388,6 +388,11 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     if (r && r.chat) r.chat.respondPermission(requestId, optionId);
   });
 
+  ipcMain.on('chat:answer', (_e, { tabId, requestId, answers }) => {
+    const r = runtimes.get(tabId);
+    if (r && r.chat && r.chat.respondQuestion) r.chat.respondQuestion(requestId, answers);
+  });
+
   // Live changes from the chat bar. Model and effort are remembered for the
   // agent's next session; the mode stays with this conversation (like Shift+Tab).
   ipcMain.handle('chat:control', async (_e, { tabId, action, value }) => {
