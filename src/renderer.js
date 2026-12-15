@@ -74,6 +74,10 @@
     entry.switching = true;
     try {
       const tab = await window.api.setTabView(id, view);
+      if (tab.blocked) {
+        if (entry.view && entry.view.transcript) entry.view.transcript.addNote(tab.blocked);
+        return;
+      }
       unmount(entry);
       entry.tab = tab;
       renderTabButton(entry);

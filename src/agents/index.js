@@ -14,6 +14,11 @@
 //   forkAt       optional: 'any' (cut at any response) | 'last' (latest response only) | null
 //   fork({ cwd, sessionId, fork, chat, index, text })  optional; returns (or Promise of)
 //                { sessionId, fork? } for a new Chat tab continuing a copy of the conversation
+//   rewind({ cwd, sessionId, fork, rewind, index, text })  optional (Claude only); the index-th user message
+//                of the shown chat -> { text, images, patch } where patch holds the tab fields to set
+//                (sessionId, fork, rewind; undefined clears). rewindPending({ cwd, sessionId, rewind }) is
+//                true while the rewind is not yet written by a turn (the terminal must not open then).
+//                Agents without rewind() get no Rewind action.
 //   detectSession(cwd, currentId, sinceMs) | null
 //   newSessionId()  id for a new conversation, or null if the agent assigns it
 //   listSessions({ command, cwd, env })  optional; Promise of the conversations of

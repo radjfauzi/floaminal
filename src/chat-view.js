@@ -44,6 +44,7 @@
         tabId: tab.id,
         answered: () => this.composer.focus(),
         fork: (info) => this.fork(info),
+        rewind: tab.rewindable ? (info) => this.rewind(info) : null,
       });
       // Antigravity can only fork the whole conversation: the action stays on the latest response.
       this.el.dataset.forkAt = tab.forkAt || '';
@@ -204,6 +205,34 @@
         else if (this.onFork) this.onFork(r.tab);
       } catch (err) {
         this.transcript.addNote(`Could not fork: ${err.message}`, 'error');
+      } finally {
+        this.forking = false;
+      }
+    }
+
+    // Rewind to a user message (Claude): not while the agent works or messages are
+    // queued (a queued message would otherwise land on the cut conversation).
+    async rewind(info) {
+      if (this.forking) return;
+      if (this.busy || this.queue.size) {
+        this.transcript.addNote(this.busy ? 'Wait for the agent to finish before rewinding.' : 'Clear or send the queued messages before rewinding.');
+        return;
+      }
+      this.forking = true;
+      try {
+        const r = await window.api.rewindTab(this.tab.id, info);
+        if (r.error) { this.transcript.addNote(`Could not rewind: ${r.error}`, 'error'); return; }
+        this.tab = { ...this.tab, ...r.tab };
+        this.transcript.closePermissions();
+        this.transcript.clear();
+        this.todos.clear();
+        this.controls.setUsage({});
+        this.setBusy(false);
+        this.composer.setDraft(r.text, r.images);
+        this.start();
+        this.composer.focus();
+      } catch (err) {
+        this.transcript.addNote(`Could not rewind: ${err.message}`, 'error');
       } finally {
         this.forking = false;
       }
