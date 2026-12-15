@@ -175,6 +175,13 @@
   }
   $('tab-new').addEventListener('click', () => (picker.isOpen() ? hidePicker() : showPicker()));
   window.api.onOpenPicker(showPicker);
+  // Explorer / command-line folder: open the picker there (or re-scope it if already open).
+  const showPickerIn = (folder) => {
+    if (settings.isOpen()) settings.close();
+    if (picker.isOpen()) picker.setFolder(folder);
+    else picker.open({ folder });
+  };
+  window.api.onOpenPickerIn(showPickerIn);
 
   // ---- events from main ----------------------------------------------------------
   window.api.onPtyData((tabId, data) => {
@@ -301,4 +308,8 @@
   if (init.active && entries.has(init.active)) activate(init.active);
   else if (order.length) activate(order[0]);
   else { updateSwitch(); empty.hidden = false; }
+
+  // Saved tabs are restored; a folder queued at startup opens the picker now.
+  const queued = await window.api.pickerReady();
+  if (queued) showPickerIn(queued);
 })();

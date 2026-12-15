@@ -110,7 +110,8 @@ const settings = createSettings({
 const tabs = createTabs({ app, getConfig: () => config, saveConfig, send: sendToWindow, catalog, onMeta: settings.recordMeta });
 
 // A folder on the command line (Explorer's "Open in Floating Terminal", or
-// `FloatingTerminal.exe "C:\path"`) opens a new plain terminal tab there.
+// `FloatingTerminal.exe "C:\path"`) shows the window with the new-tab picker
+// scoped to that folder; nothing is created until the user chooses.
 // An unpacked run passes the app folder too (`electron . <folder>`), so that
 // one is skipped; flags such as --user-data-dir are ignored.
 function folderFromArgv(argv, workingDirectory) {
@@ -124,14 +125,28 @@ function folderFromArgv(argv, workingDirectory) {
   return null;
 }
 
-const folderTab = (cwd) => ({ kind: 'shell', cwd });
+// On a first start the renderer does not exist yet when argv is read, so the
+// request waits until it has restored the saved tabs and calls picker:ready.
+let rendererReady = false;
+let pendingPickerFolder = null;
+function openPickerIn(dir) {
+  showWindow();
+  if (rendererReady) sendToWindow('open-picker-in', dir);
+  else pendingPickerFolder = dir;
+}
+ipcMain.handle('picker:ready', () => {
+  rendererReady = true;
+  const dir = pendingPickerFolder;
+  pendingPickerFolder = null;
+  return dir;
+});
 
 const startFolder = folderFromArgv(process.argv);
-if (startFolder) tabs.openTab(folderTab(startFolder)); // window not created yet: the tab is just added and made active
+if (startFolder) pendingPickerFolder = startFolder;
 
 app.on('second-instance', (_e, argv, workingDirectory) => {
   const dir = folderFromArgv(argv, workingDirectory);
-  if (dir) openTab(folderTab(dir));
+  if (dir) openPickerIn(dir);
   else showWindow();
 });
 
