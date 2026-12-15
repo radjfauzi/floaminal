@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('api', {
   activateTab: (id) => ipcRenderer.send('tab:activate', id),
   moveTab: (id, to) => ipcRenderer.send('tab:move', { id, to }),
   setTabView: (id, view) => ipcRenderer.invoke('tab:set-view', { id, view }),
+  rewindTab: (id, info) => ipcRenderer.invoke('tab:rewind', { id, index: info.index, text: info.text }),
   forkTab: (id, info) => ipcRenderer.invoke('tab:fork', { id, index: info.index, text: info.text }),
   newConversation: (id) => ipcRenderer.send('tab:new-conversation', id),
   onTabAdded: (fn) => on('tab:added', fn),

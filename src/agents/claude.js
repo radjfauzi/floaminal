@@ -129,7 +129,7 @@ async function readCapped(file, size) {
 // message (a session that was opened and never used).
 function summarize(text) {
   let custom = '', ai = '', summary = '', first = '', command = '';
-  for (const line of text.split('\n')) {
+  for (const line of branchLines(text.split('\n'))) {
     // Transcripts carry very large request/attachment lines; only parse the ones that matter.
     if (!(line.includes('"type":"user"') || line.includes('-title"') || line.includes('"type":"summary"'))) continue;
     let j;
@@ -222,7 +222,7 @@ function linesToEvents(lines, parent, counter) {
         const out = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/.exec(c);
         if (out) { if (out[1].trim()) events.push({ type: 'text', key: `h${counter.n++}`, text: out[1].trim(), plain: true }); continue; }
         const t = cleanUserText(c);
-        if (t && !t.startsWith('<')) events.push({ type: 'user', text: t });
+        if (t && !t.startsWith('<')) events.push({ type: 'user', text: t, uuid: j.uuid, parentUuid: j.parentUuid });
       } else if (Array.isArray(c)) {
         const texts = [];
         const images = [];
@@ -240,7 +240,7 @@ function linesToEvents(lines, parent, counter) {
           }
         });
         if (!parent && (texts.length || images.length)) {
-          events.push({ type: 'user', text: texts.join('\n'), ...(images.length ? { images } : {}) });
+          events.push({ type: 'user', text: texts.join('\n'), ...(images.length ? { images } : {}), uuid: j.uuid, parentUuid: j.parentUuid });
         }
       }
     } else if (j.type === 'assistant' && Array.isArray(c)) {
@@ -352,20 +352,93 @@ function subagentEvents(file) {
   return byTool;
 }
 
-function lineUuid(line) {
-  try { return JSON.parse(line).uuid; } catch { return null; }
+// A transcript is a tree: every line names its `parentUuid`. Rewinding (here, or Esc Esc
+// in the terminal) resumes at an earlier message and the next turn hangs off it,
+// leaving the old lines in the file. The conversation is the chain from the
+// newest line (or `untilUuid`) back to the root; lines of an abandoned branch are
+// dropped. Parallel tool calls also leave side lines (the 2nd tool_use and its
+// tool_result hang off the 1st tool_use, off the chain), so an off-chain line is
+// kept when everything between it and the chain is only tool_use / tool_result
+// (or attachment / system): an abandoned branch always holds a prompt or a text.
+// Lines without a uuid (titles, summaries) are kept. When the chain cannot be
+// followed to a root (a capped read of a huge file) every line is kept.
+const blocksOf = (j) => (j.message && Array.isArray(j.message.content) ? j.message.content : null);
+function sideKind(j) {
+  if (j.type === 'attachment' || j.type === 'system') return true;
+  const c = blocksOf(j);
+  if (!c || !c.length) return false;
+  if (j.type === 'assistant') return c.every((b) => b && b.type === 'tool_use');
+  if (j.type === 'user') return c.every((b) => b && b.type === 'tool_result');
+  return false;
+}
+
+function parseNodes(lines) {
+  const nodes = new Map();   // uuid -> { j, i }
+  const byIndex = new Map(); // line index -> node
+  lines.forEach((l, i) => {
+    if (!l.startsWith('{"parentUuid"')) return;
+    let j;
+    try { j = JSON.parse(l); } catch { return; }
+    if (!j.uuid) return;
+    const n = { j, i };
+    nodes.set(j.uuid, n);
+    byIndex.set(i, n);
+  });
+  return { nodes, byIndex };
+}
+
+// Uuid of the newest main-chain line: the conversation's current end.
+function leafOf(nodes) {
+  let best = null;
+  for (const n of nodes.values()) if (!n.j.isSidechain && (!best || n.i > best.i)) best = n;
+  return best ? best.j.uuid : null;
+}
+
+function branchLines(lines, untilUuid) {
+  const { nodes, byIndex } = parseNodes(lines);
+  if (!nodes.size) return lines;
+  const start = untilUuid && nodes.has(untilUuid) ? untilUuid : leafOf(nodes);
+  if (!start) return lines;
+  const chain = new Set();
+  for (let u = start; u;) {
+    if (chain.has(u)) break;
+    chain.add(u);
+    const j = nodes.get(u).j;
+    const next = j.parentUuid || j.logicalParentUuid || null;
+    if (next && !nodes.has(next)) return lines;
+    u = next;
+  }
+  const side = new Map(); // uuid -> true when an off-chain line is only a side line
+  const sideOk = (start) => {
+    const path = [];
+    let ok = false;
+    for (let u = start; ; u = nodes.get(u).j.parentUuid) {
+      if (chain.has(u)) { ok = true; break; }
+      if (side.has(u)) { ok = side.get(u); break; }
+      const n = nodes.get(u);
+      if (!n || !sideKind(n.j)) break;
+      path.push(u);
+    }
+    path.forEach((u) => side.set(u, ok));
+    return ok;
+  };
+  return lines.filter((l, i) => {
+    const n = byIndex.get(i);
+    if (!n) return true;
+    const { j } = n;
+    if (j.isSidechain || chain.has(j.uuid)) return true;
+    return (j.type === 'user' || j.type === 'assistant') && sideOk(j.uuid);
+  });
 }
 
 // Conversation history as chat events, so a resumed session shows what came before.
-// `untilUuid` stops after the transcript line with that uuid (a pending fork shows
-// the source conversation up to the fork point).
+// `untilUuid` ends the conversation at the line with that uuid (a pending fork or
+// rewind shows the stored conversation up to its cut point); without it the
+// newest chain is shown.
 function readHistory(file, untilUuid) {
   let lines;
   try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return { events: [], usage: null, todos: new TodoTracker() }; }
-  if (untilUuid) {
-    const at = lines.findIndex((l) => l.includes(untilUuid) && lineUuid(l) === untilUuid);
-    if (at >= 0) lines = lines.slice(0, at + 1);
-  }
+  lines = branchLines(lines, untilUuid);
   const { events, usage, todos } = linesToEvents(lines, null, { n: 0 });
   const subs = subagentEvents(file);
   if (!subs.size) return { events, usage, todos };
@@ -493,6 +566,8 @@ class ClaudeChat {
     // reads the source's, cut at the fork point, until the CLI writes the copy.
     const pending = !file && this.opts.fork;
     const forkSource = pending ? transcriptPath(cwd, pending.from) : null;
+    // A rewind not yet written by a turn: resume at its cut point (see rewind()).
+    const cut = file ? pendingCut(file, this.opts.rewind) : null;
 
     const shell = /\.(cmd|bat)$/i.test(command);
     const args = [
@@ -505,7 +580,7 @@ class ClaudeChat {
       '--permission-prompt-tool', 'stdio',
       // Without this the thinking blocks arrive empty (signature only).
       '--settings', shell ? `"${thinkingSettingsFile()}"` : thinkingSettingsFile(),
-      ...(file ? ['--resume', sessionId] : forkArgs(pending, sessionId) || ['--session-id', sessionId]),
+      ...(file ? ['--resume', sessionId, ...(cut ? ['--resume-session-at', cut] : [])] : forkArgs(pending, sessionId) || ['--session-id', sessionId]),
     ];
     if (mode && mode !== 'default') args.push('--permission-mode', mode);
     if (model) args.push('--model', model);
@@ -513,7 +588,7 @@ class ClaudeChat {
 
     this.emit({ type: 'session', id: sessionId });
     if (file || forkSource) {
-      const history = readHistory(file || forkSource, file ? null : pending.at);
+      const history = readHistory(file || forkSource, file ? cut : pending.at);
       if (history.events.length) this.emit({ type: 'history', events: history.events });
       this.todos = history.todos;
       const size = history.usage && contextWindows.get(history.usage.model);
@@ -863,17 +938,66 @@ const normText = (t) => String(t || '').replace(/\s+/g, ' ').trim();
 // Fork point for the index-th assistant text of the chat (the renderer counts
 // the same blocks: one per text block, in order). The transcript is the source
 // of truth, so the text is checked and a drifted index is corrected by content.
-function fork({ cwd, sessionId, fork: pending, index, text }) {
+function fork({ cwd, sessionId, fork: pending, rewind: rw, index, text }) {
   const own = transcriptPath(cwd, sessionId);
   const sourceId = own ? sessionId : (pending && pending.from);
   const file = own || (pending && transcriptPath(cwd, pending.from));
   if (!file || !sourceId) throw new Error('This conversation has no saved history yet.');
-  const texts = readHistory(file, own ? null : pending.at).events.filter((e) => e.type === 'text' && !e.parent);
+  const texts = readHistory(file, own ? pendingCut(file, rw) : pending.at).events.filter((e) => e.type === 'text' && !e.parent);
   const want = normText(text);
   let hit = texts[index] && !texts[index].plain && normText(texts[index].text) === want ? texts[index] : null;
   if (!hit) hit = [...texts].reverse().find((e) => !e.plain && e.uuid && normText(e.text) === want) || null;
   if (!hit || !hit.uuid) throw new Error('Could not find that response in the saved conversation.');
   return { sessionId: crypto.randomUUID(), fork: { from: sourceId, at: hit.uuid } };
+}
+
+// ---------------------------------------------------------------------------
+// Rewind
+// ---------------------------------------------------------------------------
+// "Rewind to a message" = the same flags as a fork without forking: restart the
+// chat with `--resume <same id> --resume-session-at <uuid of the line just before
+// the rewound user message>`. Probed (claude 2.1.347, see CLAUDE.md): the next
+// turn only sees the conversation up to that line and writes onto the same .jsonl
+// as a new branch. The tab keeps { at, leaf } until that turn is written: `leaf`
+// is the newest line when the rewind was made, so the rewind is still pending
+// while it is the newest line, and committed (the new branch is the history) once
+// a newer one exists. Interactive `claude --resume --resume-session-at` ignores the
+// flag, so a pending rewind must not be opened in the terminal (rewindPending).
+function fileLeaf(file) {
+  let lines;
+  try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return null; }
+  return leafOf(parseNodes(lines).nodes);
+}
+
+// The cut point while the rewind is pending, else null.
+function pendingCut(file, rw) {
+  if (!rw || !rw.at || !file) return null;
+  return fileLeaf(file) === rw.leaf ? rw.at : null;
+}
+
+function rewindPending({ cwd, sessionId, rewind: rw }) {
+  const file = transcriptPath(cwd, sessionId);
+  return !!(file && pendingCut(file, rw));
+}
+
+// The index-th user message of the shown chat (the renderer counts the same
+// rows; the text is checked and a drifted index is corrected by content).
+// Returns what the tab needs: { text, images, patch } where patch holds the tab
+// fields to set (undefined clears).
+function rewind({ cwd, sessionId, fork: pending, rewind: rw, index, text }) {
+  const own = transcriptPath(cwd, sessionId);
+  const file = own || (pending && transcriptPath(cwd, pending.from));
+  if (!file) throw new Error('This conversation has no saved history yet.');
+  const users = readHistory(file, own ? pendingCut(file, rw) : pending.at).events.filter((e) => e.type === 'user');
+  const want = normText(text);
+  let hit = users[index] && normText(users[index].text) === want ? users[index] : null;
+  if (!hit) hit = [...users].reverse().find((e) => normText(e.text) === want) || null;
+  if (!hit || !hit.uuid) throw new Error('Could not find that message in the saved conversation.');
+  const body = { text: hit.text, images: hit.images || [] };
+  // First message of the file: nothing before it to cut at, so start a new session.
+  if (!hit.parentUuid) return { ...body, patch: { sessionId: crypto.randomUUID(), fork: undefined, rewind: undefined, sessionTitle: null } };
+  if (!own) return { ...body, patch: { fork: { from: pending.from, at: hit.parentUuid } } };
+  return { ...body, patch: { rewind: { at: hit.parentUuid, leaf: fileLeaf(file) } } };
 }
 
 // Interactive CLI command for the terminal view, continuing the same session.
@@ -895,6 +1019,8 @@ module.exports = {
   Chat: ClaudeChat,
   forkAt: 'any',
   fork,
+  rewind,
+  rewindPending,
   terminalArgs,
   detectSession,
   listSessions,

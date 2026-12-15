@@ -215,8 +215,25 @@
       }
       if (text) bubble.appendChild(el('div', 'bubble-text', text));
       row.appendChild(bubble);
-      row.appendChild(this.copyAction(() => text));
+      const actions = el('div', 'msg-actions');
+      if (this.host.rewind) actions.appendChild(this.rewindAction(row, () => text));
+      actions.appendChild(this.copyAction(() => text));
+      row.appendChild(actions);
       this.append(row);
+    }
+
+    // "Rewind to here": the host restarts the conversation just before this message and
+    // puts its text back in the composer. The row's place among the user messages
+    // identifies it; the text lets the main process check it.
+    rewindAction(row, source) {
+      const btn = el('button', 'msg-rewind', 'Rewind');
+      btn.type = 'button';
+      btn.title = 'Rewind to here: edit and resend this message (files are not restored)';
+      btn.addEventListener('click', () => {
+        const index = [...this.ref.messages.querySelectorAll(':scope > .msg.user')].indexOf(row);
+        if (index >= 0) this.host.rewind({ index, text: source() });
+      });
+      return btn;
     }
 
     // Hover action on a message; copies the markdown source, not the rendered text.

@@ -56,6 +56,14 @@
       this.autosize();
     }
 
+    // Puts a message back for editing (Rewind): replaces whatever the box holds.
+    setDraft(text, images = []) {
+      this.clear();
+      this.ref.prompt.value = text || '';
+      images.forEach((im) => this.chips.addImage(im.mediaType, im.data));
+      this.autosize();
+    }
+
     removeToken(token) {
       const p = this.ref.prompt;
       p.value = p.value.replace(token + ' ', '').replace(token, '');

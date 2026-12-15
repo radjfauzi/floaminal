@@ -59,8 +59,8 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     try {
       const data = {
         active,
-        tabs: tabs.map(({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd, fork }) =>
-          ({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd, fork })),
+        tabs: tabs.map(({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd, fork, rewind }) =>
+          ({ id, kind, agent, profile, command, view, sessionId, mode, sessionTitle, cwd, fork, rewind })),
       };
       fs.writeFileSync(TABS_PATH, JSON.stringify(data, null, 2));
     } catch (err) {
@@ -108,6 +108,8 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       cwd,
       // Claude fork not yet written to disk: { from, at } (see agents/claude.js).
       fork: spec.fork && isSessionId(spec.fork.from) && isSessionId(spec.fork.at) ? { from: spec.fork.from, at: spec.fork.at } : undefined,
+      // Claude rewind not yet written by a turn: { at, leaf } (see agents/claude.js).
+      rewind: spec.rewind && isSessionId(spec.rewind.at) && isSessionId(spec.rewind.leaf) ? { at: spec.rewind.at, leaf: spec.rewind.leaf } : undefined,
     };
   }
 
@@ -119,6 +121,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     return {
       ...t,
       forkAt: agent ? agent.forkAt || null : null,
+      rewindable: !!(agent && agent.rewind),
       // Tab icon: the catalog's mark (null = initial-letter fallback).
       logo: entry ? entry.logo : null,
       dir,
@@ -235,7 +238,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       const agent = agents.get(t.agent);
       if (agent.detectSession) {
         const id = agent.detectSession(cwdOf(t), t.sessionId, r.termStartedAt);
-        if (id && id !== t.sessionId) { t.sessionId = id; t.fork = undefined; changed(t); }
+        if (id && id !== t.sessionId) { t.sessionId = id; t.fork = undefined; t.rewind = undefined; changed(t); }
       } else {
         r.detectSince = r.termStartedAt;
       }
@@ -254,6 +257,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       env: shellEnv(),
       sessionId: t.sessionId,
       fork: t.fork,
+      rewind: t.rewind,
       ignoreSessions: tabs.filter((x) => x.id !== t.id && x.kind === 'agent' && x.agent === t.agent && x.sessionId).map((x) => x.sessionId),
       model: prefs.model,
       effort: prefs.effort,
@@ -262,7 +266,9 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
       inlineImages: config().inlineImages !== false,
       onEvent: (ev) => {
         if (r.chat !== session) return;
-        if (ev.type === 'session' && ev.id && ev.id !== t.sessionId) { t.sessionId = ev.id; t.fork = undefined; changed(t); }
+        if (ev.type === 'session' && ev.id && ev.id !== t.sessionId) { t.sessionId = ev.id; t.fork = undefined; t.rewind = undefined; changed(t); }
+        // The first turn after a rewind wrote its branch: the rewind is history now.
+        if (ev.type === 'turn_end' && t.rewind && !prefs.agent.rewindPending({ cwd: cwdOf(t), sessionId: t.sessionId, rewind: t.rewind })) { t.rewind = undefined; save(); }
         if (ev.type === 'mode' || (ev.type === 'meta' && ev.mode)) t.mode = ev.mode;
         if (ev.type === 'meta' && onMeta) onMeta(t.agent, ev);
         if (ev.type === 'title' && ev.title && ev.title !== t.sessionTitle) { t.sessionTitle = ev.title; changed(t); }
@@ -328,6 +334,14 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
   function setView(id, view) {
     const t = find(id);
     if (!t || t.kind !== 'agent' || (view !== 'chat' && view !== 'terminal')) return t && publicTab(t);
+    // Interactive claude ignores --resume-session-at, so a rewind that no turn has
+    // written yet would show (and continue from) the old messages in the terminal.
+    if (view === 'terminal' && t.view !== view && t.rewind) {
+      const agent = agents.get(t.agent);
+      if (agent.rewindPending && agent.rewindPending({ cwd: cwdOf(t), sessionId: t.sessionId, rewind: t.rewind })) {
+        return { ...publicTab(t), blocked: 'Send the rewound message first: the terminal would still show the old messages.' };
+      }
+    }
     if (t.view !== view) {
       stopTab(t);
       t.view = view;
@@ -343,6 +357,7 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     t.sessionId = agents.get(t.agent).newSessionId();
     t.sessionTitle = null;
     t.fork = undefined;
+    t.rewind = undefined;
     t.mode = null;
     rt(t.id).detectSince = 0;
     changed(t);
@@ -357,12 +372,29 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
     const agent = agents.get(t.agent);
     if (!agent.fork) throw new Error(`${agent.label} cannot fork a conversation.`);
     const r = rt(t.id);
-    const out = await agent.fork({ cwd: cwdOf(t), sessionId: t.sessionId, fork: t.fork, chat: r.chat, index: Number(req && req.index), text: String((req && req.text) || '') });
+    const out = await agent.fork({ cwd: cwdOf(t), sessionId: t.sessionId, fork: t.fork, rewind: t.rewind, chat: r.chat, index: Number(req && req.index), text: String((req && req.text) || '') });
     const nt = addTab({
       agent: t.agent, view: 'chat', cwd: t.cwd, sessionId: out.sessionId, fork: out.fork,
       sessionTitle: t.sessionTitle ? (t.sessionTitle.startsWith('Fork: ') ? t.sessionTitle : `Fork: ${t.sessionTitle}`) : undefined,
     });
     return publicTab(nt);
+  }
+
+  // Rewind to a user message: the chat restarts on the cut (stopChat; the renderer
+  // then starts it again) and the message text goes back to the composer.
+  // The agent's patch sets the tab's session / fork / rewind fields.
+  async function rewindTab(id, req) {
+    const t = find(id);
+    if (!t || t.kind !== 'agent') throw new Error('Only agent conversations can be rewound.');
+    const agent = agents.get(t.agent);
+    if (!agent.rewind) throw new Error(`${agent.label} cannot rewind a conversation.`);
+    const r = rt(t.id);
+    if (r.chat && r.chat.inflight) throw new Error('Wait for the agent to finish first.');
+    const out = await agent.rewind({ cwd: cwdOf(t), sessionId: t.sessionId, fork: t.fork, rewind: t.rewind, index: Number(req && req.index), text: String((req && req.text) || '') });
+    stopChat(t);
+    Object.assign(t, out.patch);
+    changed(t);
+    return { tab: publicTab(t), text: out.text, images: out.images };
   }
 
   // ---- IPC -------------------------------------------------------------------------
@@ -405,6 +437,9 @@ function createTabs({ app, getConfig, saveConfig, send, catalog, onMeta }) {
   ipcMain.handle('tab:set-view', (_e, { id, view }) => setView(id, view));
   ipcMain.handle('tab:fork', async (_e, { id, index, text }) => {
     try { return { tab: await forkTab(id, { index, text }) }; } catch (err) { return { error: err.message }; }
+  });
+  ipcMain.handle('tab:rewind', async (_e, { id, index, text }) => {
+    try { return await rewindTab(id, { index, text }); } catch (err) { return { error: err.message }; }
   });
   ipcMain.on('tab:new-conversation', (_e, id) => newConversation(id));
 
