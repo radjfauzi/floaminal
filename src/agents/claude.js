@@ -34,8 +34,9 @@ const MODES = [
   { id: 'acceptEdits', label: 'Accept edits', hint: 'Edit files without asking' },
   { id: 'plan', label: 'Plan', hint: 'Read-only: plan before changing anything' },
   { id: 'auto', label: 'Approve for me', hint: 'Claude decides what is safe to run' },
+  // `danger`: only from the menu, never reached by Shift+Tab.
+  { id: 'bypassPermissions', label: 'Full access', hint: 'Never asks for approval', danger: true },
 ];
-const EXTRA_MODES = [{ id: 'bypassPermissions', label: 'Bypass', hint: 'Never asks', hidden: true }];
 
 // Context used = what the next request carries: the input and cache tokens of
 // the last request. result.usage is summed over every request of a turn, so it
@@ -620,6 +621,9 @@ class ClaudeChat {
       '--include-partial-messages',
       // Permission prompts come back to us as control_request/can_use_tool.
       '--permission-prompt-tool', 'stdio',
+      // Lets set_permission_mode switch to bypassPermissions (Full access) in a
+      // running session; without it that request fails with bypass_not_launched.
+      '--allow-dangerously-skip-permissions',
       // Without this the thinking blocks arrive empty (signature only).
       '--settings', shell ? `"${thinkingSettingsFile()}"` : thinkingSettingsFile(),
       ...(file ? ['--resume', sessionId, ...(cut ? ['--resume-session-at', cut] : [])] : forkArgs(pending, sessionId) || ['--session-id', sessionId]),
@@ -686,7 +690,7 @@ class ClaudeChat {
       models,
       model: this.opts.model || 'default',
       effort: this.opts.effort || '',
-      modes: [...MODES, ...EXTRA_MODES],
+      modes: MODES,
       mode,
       commands: (r.commands || []).map((c) => ({
         name: c.name,

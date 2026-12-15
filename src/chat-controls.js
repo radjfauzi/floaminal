@@ -6,7 +6,22 @@
 // Exposed as window.ChatControls.
 
 (() => {
-  const { option } = window.ChatDom;
+  const { el, option } = window.ChatDom;
+
+  // 16px line icons (currentColor) for the mode chip and menu, by mode id.
+  const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const SHIELD = '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/>';
+  const ICONS = {
+    default: svg('<path d="M8 12V5.5a1.5 1.5 0 013 0V11m0-6.5a1.5 1.5 0 013 0V11m0-4.5a1.5 1.5 0 013 0V13m0-4a1.5 1.5 0 013 0v5c0 4-3 7-7 7h-1c-2.5 0-4-1-5.5-3L4 15.500a1.6 1.6 0 012.5-2L8 15"/>'),
+    acceptEdits: svg('<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 15.500l5.5-5.5 1.5 1.500L10.5 17H9z"/>'),
+    plan: svg('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11h6M9 15h4"/>'),
+    auto: svg(SHIELD + '<path d="M9 12l2.2 2.200L15 10.5"/>'),
+    bypassPermissions: svg(SHIELD + '<path d="M12 8.500v4M12 15.500v.1"/>'),
+    other: svg('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 1.5"/>'),
+  };
+  ICONS['accept-edits'] = ICONS.acceptEdits;
+  const iconFor = (id) => ICONS[id] || ICONS.other;
+  const CHEVRON = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14l5-5 5 5"/></svg>';
 
   class ChatControls {
     // refs: { model, effort, mode, meter, 'meter-ring', 'meter-pct' }
@@ -58,10 +73,12 @@
       this.mode = id;
       const m = this.modes.find((x) => x.id === id) || { label: id, hint: '' };
       const b = this.ref.mode;
-      b.textContent = m.label;
+      b.innerHTML = `${iconFor(id)}<span class="mode-label"></span>${CHEVRON}`;
+      b.querySelector('.mode-label').textContent = m.label;
       b.className = `mode-btn mode-${id}`;
-      b.title = `${m.hint} (Shift+Tab for next mode)`;
+      b.title = `${m.hint} (click for all modes, Shift+Tab for next)`;
       b.hidden = !this.modes.length;
+      if (this.menu) this.closeModeMenu(false);
     }
 
     syncModel(resolved) {
@@ -98,14 +115,100 @@
       return r.ok;
     }
 
-    cycleMode() {
+    modeDisabled(x) {
       const m = this.currentModel();
-      const list = this.modes.filter((x) => !x.hidden && (x.id !== 'auto' || !m || m.autoMode !== false));
+      return x.id === 'auto' && !!m && m.autoMode === false
+        ? `Not available for ${m.label || 'this model'}` : '';
+    }
+
+    // Shift+Tab: next mode. Modes marked `danger` (Full access) are only
+    // reachable from the menu.
+    cycleMode() {
+      const list = this.modes.filter((x) => !x.hidden && !x.danger && !this.modeDisabled(x));
       if (!list.length) return;
       const i = list.findIndex((x) => x.id === this.mode);
       const next = list[(i + 1) % list.length].id;
       this.showMode(next);
       this.control('mode', next, 'mode');
+    }
+
+    // ---- mode menu ---------------------------------------------------------------------
+    modeMenuOpen() { return !!this.menu; }
+
+    openModeMenu() {
+      if (this.menu || !this.modes.length) return;
+      const menu = el('div', 'mode-menu');
+      menu.setAttribute('role', 'menu');
+      this.modes.filter((x) => !x.hidden).forEach((x) => {
+        const why = this.modeDisabled(x);
+        const it = el('button', `mode-item${x.danger ? ' danger' : ''}${x.id === this.mode ? ' current' : ''}`);
+        it.type = 'button';
+        it.dataset.id = x.id;
+        it.setAttribute('role', 'menuitemradio');
+        it.setAttribute('aria-checked', String(x.id === this.mode));
+        it.innerHTML = `${iconFor(x.id)}<span class="mi-text"><span class="mi-label"></span><span class="mi-hint"></span></span><span class="mi-dot"></span>`;
+        it.querySelector('.mi-label').textContent = x.label;
+        const hint = it.querySelector('.mi-hint');
+        hint.textContent = x.danger ? 'Never asks for approval' : '';
+        hint.hidden = !x.danger;
+        if (why) { it.setAttribute('aria-disabled', 'true'); it.title = why; }
+        else it.title = x.hint || '';
+        it.addEventListener('click', () => this.pickMode(x));
+        menu.appendChild(it);
+      });
+      document.body.appendChild(menu);
+      const r = this.ref.mode.getBoundingClientRect();
+      menu.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - menu.offsetWidth - 4))}px`;
+      menu.style.bottom = `${window.innerHeight - r.top + 4}px`;
+      menu.addEventListener('keydown', (e) => this.modeMenuKey(e));
+      this.menu = menu;
+      this.ref.mode.setAttribute('aria-expanded', 'true');
+      this.onOutside = (e) => {
+        const t = e.target;
+        if (t instanceof Node && (menu.contains(t) || this.ref.mode.contains(t))) return;
+        this.closeModeMenu(t instanceof Node);
+      };
+      document.addEventListener('mousedown', this.onOutside, true);
+      window.addEventListener('blur', this.onOutside);
+      this.focusItem(menu.querySelector('.current') || this.items()[0]);
+    }
+
+    closeModeMenu(refocus = true) {
+      if (!this.menu) return;
+      this.menu.remove();
+      this.menu = null;
+      document.removeEventListener('mousedown', this.onOutside, true);
+      window.removeEventListener('blur', this.onOutside);
+      this.ref.mode.setAttribute('aria-expanded', 'false');
+      if (refocus) this.host.focusPrompt();
+    }
+
+    items() { return this.menu ? [...this.menu.querySelectorAll('.mode-item:not([aria-disabled])')] : []; }
+    focusItem(it) { if (it) it.focus(); }
+
+    modeMenuKey(e) {
+      const items = this.items();
+      const i = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') this.focusItem(items[(i + 1) % items.length]);
+      else if (e.key === 'ArrowUp') this.focusItem(items[(i - 1 + items.length) % items.length]);
+      else if (e.key === 'Home') this.focusItem(items[0]);
+      else if (e.key === 'End') this.focusItem(items[items.length - 1]);
+      else if (e.key === 'Escape') this.closeModeMenu(true);
+      else if (e.key === 'Tab') this.closeModeMenu(true);
+      else if (e.key !== 'Enter' && e.key !== ' ') return;
+      else return; // Enter/Space activate the focused button (click)
+      e.preventDefault();
+      e.stopPropagation(); // Esc must not also stop the agent
+    }
+
+    pickMode(x) {
+      if (this.modeDisabled(x)) return;
+      this.closeModeMenu(false);
+      if (x.id !== this.mode) {
+        this.showMode(x.id);
+        this.control('mode', x.id, 'mode');
+      }
+      this.host.focusPrompt();
     }
 
     // `/model x` and `/effort x` typed by hand: mirror them in the bar once the
@@ -130,7 +233,8 @@
 
     bind() {
       const r = this.ref;
-      r.mode.addEventListener('click', () => { this.cycleMode(); this.host.focusPrompt(); });
+      r.mode.setAttribute('aria-haspopup', 'menu');
+      r.mode.addEventListener('click', () => { if (this.menu) this.closeModeMenu(true); else this.openModeMenu(); });
       r.model.addEventListener('change', async () => {
         const m = this.currentModel();
         r.model.title = `Model: ${(m && m.description) || r.model.value}`;

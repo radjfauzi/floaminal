@@ -25,7 +25,7 @@ Chat berjalan di atas CLI resmi masing-masing agent (Claude Code headless stream
 
 **Kotak pesan** (footer di bawahnya berisi kontrol chat):
 
-- **Mode izin**: klik chip atau `Shift+Tab` (*Ask for approval → Accept edits → Plan → Approve for me*). Diingat per tab dan ikut dibawa saat pindah ke Terminal.
+- **Mode izin**: klik chip di footer untuk membuka menu (ikon per mode, mode aktif bertanda titik; buka dengan `Enter`/`Spasi` pada chip, pilih dengan `↑`/`↓` + `Enter`, `Esc` menutup). Claude: *Ask for approval*, *Accept edits*, *Plan*, *Approve for me* (nonaktif jika model tidak mendukung), dan *Full access* (kuning: tidak pernah meminta persetujuan). `Shift+Tab` di kolom prompt tetap memutar mode berikutnya, tetapi tidak pernah masuk ke *Full access* (hanya lewat menu). Antigravity menampilkan mode yang dilaporkan agy. Diingat per tab dan ikut dibawa saat pindah ke Terminal.
 - **Model** dan **effort**: berlaku langsung dan diingat untuk percakapan berikutnya dengan agent itu. Untuk Claude, `/model x` / `/effort x` yang diketik juga bisa (hanya untuk sesi itu; pilihan di footer ikut menyesuaikan).
 - **Meter konteks** (lingkaran + persen): perkiraan isi context window dari respons terakhir; muncul setelah giliran pertama.
 - Ketik `/` untuk daftar command dan skill milik sesi itu (`↑`/`↓` pilih, `Tab` lengkapi, `Enter` kirim). Command bertanda *Term only* hanya berfungsi di Terminal.
@@ -102,7 +102,7 @@ Aplikasi berjalan di system tray. Menjalankan lagi saat sudah terbuka hanya akan
 | `Esc` (Chat) | Hentikan agent yang sedang bekerja (menutup menu / find bar lebih dulu) |
 | `Ctrl+F` (Chat) | Find in chat |
 | `Ctrl+N` (Chat) | Percakapan baru di tab ini |
-| `Shift+Tab` (Chat) | Mode izin berikutnya |
+| `Shift+Tab` (Chat) | Mode izin berikutnya (tanpa Full access) |
 | `/` (Chat) | Daftar command & skill |
 | `@` (Chat) | Sebut file di folder tab |
 | `Ctrl+Shift+↑ / ↓` | Opacity naik / turun |
