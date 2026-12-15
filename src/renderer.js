@@ -92,10 +92,26 @@
   }
 
   // ---- tab bar ------------------------------------------------------------------
+  // Agent tabs show the catalog logo (the picker's own helper); shells a terminal
+  // glyph. A terminal-view agent tab carries a small terminal badge on the logo.
+  const GLYPH = '<path d="M5 7l5 5-5 5M12 18h7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>';
+  function renderTabIcon(icon, tab, isChat) {
+    icon.replaceChildren();
+    if (tab.kind === 'agent') {
+      icon.appendChild(Picker.logo({ logo: tab.logo, shortLabel: tab.fullLabel }, 'tab-logo'));
+    } else {
+      icon.insertAdjacentHTML('beforeend', `<svg class="tab-logo" viewBox="0 0 24 24" aria-hidden="true">${GLYPH}</svg>`);
+    }
+    if (tab.kind === 'agent' && !isChat) {
+      icon.insertAdjacentHTML('beforeend', `<svg class="tab-badge" viewBox="0 0 24 24" aria-hidden="true">${GLYPH}</svg>`);
+    }
+    icon.classList.toggle('term', tab.kind === 'agent' && !isChat);
+  }
+
   function renderTabButton(entry) {
     const { tab, btn } = entry;
     const isChat = viewKind(tab) === 'chat';
-    btn.querySelector('.tab-icon').textContent = isChat ? '💬' : '▸';
+    renderTabIcon(btn.querySelector('.tab-icon'), tab, isChat);
     btn.querySelector('.tab-label').textContent = tab.label;
     const where = tab.kind === 'agent' ? (isChat ? 'chat' : 'terminal') : 'terminal';
     btn.title = [tab.fullLabel + ` (${where})`, tab.dir, tab.sessionTitle].filter(Boolean).join('\n');

@@ -17,6 +17,7 @@ const os = require('os');
 const path = require('path');
 const pty = require('@lydell/node-pty');
 const agents = require('./agents');
+const { CATALOG } = require('./catalog');
 
 const SESSION_ENV = [
   'CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_AGENT_SDK_VERSION',
@@ -108,8 +109,11 @@ function createTabs({ app, getConfig, saveConfig, send, catalog }) {
     const agent = t.kind === 'agent' ? agents.get(t.agent) : null;
     const dir = cwdOf(t);
     const name = agent ? agent.shortLabel : t.profile;
+    const entry = agent ? CATALOG.find((c) => c.id === t.agent) : null;
     return {
       ...t,
+      // Tab icon: the catalog's mark (null = initial-letter fallback).
+      logo: entry ? entry.logo : null,
       dir,
       // Folder tabs show the folder name, e.g. "PowerShell · my-project".
       label: t.cwd ? `${name} · ${path.basename(dir) || dir}` : name,
