@@ -29,12 +29,6 @@ contextBridge.exposeInMainWorld('api', {
   onOpenPickerIn: (fn) => on('open-picker-in', fn), // folder from Explorer / argv
   pickerReady: () => ipcRenderer.invoke('picker:ready'), // resolves to a folder queued before the renderer was up, or null
 
-  // agent settings panel
-  settingsGet: () => ipcRenderer.invoke('settings:get'),
-  settingsCheck: (command) => ipcRenderer.invoke('settings:check', command),
-  settingsSave: (data) => ipcRenderer.invoke('settings:save', data),
-  onOpenSettings: (fn) => on('open-settings', fn),
-
   // terminal (per tab)
   ptyStart: (tabId, cols, rows) => ipcRenderer.send('pty:start', { tabId, cols, rows }),
   ptyInput: (tabId, data) => ipcRenderer.send('pty:input', { tabId, data }),

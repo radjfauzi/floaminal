@@ -245,11 +245,9 @@
     // Open tabs for the search results; picking one just activates it.
     getTabs: () => order.map((id) => entries.get(id).tab),
     onActivateTab: (id) => { hidePicker(); activate(id); },
-    onSettings: () => { hidePicker(); settings.open(); },
+    onOpenConfig: () => { hidePicker(); window.api.openConfig(); },
     onClose: () => hidePicker(),
   });
-  const settings = SettingsPanel.create({ root: $('settings'), onClose: () => focusCurrent() });
-  window.api.onOpenSettings(() => { hidePicker(); settings.open(); });
   // New tabs start in the active tab's folder (tab.dir already falls back to config.cwd).
   const showPicker = () => picker.open({ folder: active() ? active().tab.dir : undefined });
   function hidePicker() {
@@ -261,7 +259,6 @@
   window.api.onOpenPicker(showPicker);
   // Explorer / command-line folder: open the picker there (or re-scope it if already open).
   const showPickerIn = (folder) => {
-    if (settings.isOpen()) settings.close();
     if (picker.isOpen()) picker.setFolder(folder);
     else picker.open({ folder });
   };
@@ -344,7 +341,7 @@
       const id = order[Math.min(order.length, Number(e.key)) - 1];
       if (id) activate(id);
     }
-    else if (!chat || picker.isOpen() || settings.isOpen()) { /* terminal keys are handled by xterm; the picker owns its keys */ }
+    else if (!chat || picker.isOpen()) { /* terminal keys are handled by xterm; the picker owns its keys */ }
     else if (e.key === 'Escape' && chat.findOpen()) { e.preventDefault(); chat.closeFind(); }
     else if (e.key === 'Escape' && chat.menuOpen()) { e.preventDefault(); chat.closeMenu(); }
     else if (e.key === 'Escape' && chat.cardFocused()) { e.preventDefault(); chat.focusPrompt(); }

@@ -10,7 +10,6 @@ const os = require('os');
 const { execFile } = require('child_process');
 const { createTabs } = require('./tabs');
 const { createCatalog } = require('./catalog');
-const { createSettings } = require('./settings');
 const { createComposerFiles } = require('./composer-files');
 const { migrateUserData, migrateRegistry } = require('./migrate');
 
@@ -119,11 +118,7 @@ function sendToWindow(channel, ...args) {
 // detection finishes.
 const catalog = createCatalog({ getConfig: () => config });
 catalog.refresh().then(() => buildTrayMenu());
-const settings = createSettings({
-  app, getConfig: () => config, saveConfig, catalog,
-  onChanged: () => buildTrayMenu(), // profiles and installed agents feed the tray's New tab menu
-});
-const tabs = createTabs({ app, getConfig: () => config, saveConfig, send: sendToWindow, catalog, onMeta: settings.recordMeta });
+const tabs = createTabs({ app, getConfig: () => config, saveConfig, send: sendToWindow, catalog });
 createComposerFiles({ ipcMain, dialog, getWindow: () => win, dirOf: (id) => tabs.dirOf(id) });
 
 // A folder on the command line (Explorer's "Open in Floaminal", or
@@ -484,7 +479,6 @@ function buildTrayMenu() {
     { label: 'Start with Windows', type: 'checkbox', checked: config.startWithWindows, click: toggleStartWithWindows },
     { label: 'Add "Open in Floaminal" to Explorer', type: 'checkbox', checked: config.explorerMenu, click: toggleExplorerMenu },
     { label: 'Reset window position', click: () => { if (win) { win.setBounds(defaultBounds()); showWindow(); } } },
-    { label: 'Agent settings…', click: () => { showWindow(); sendToWindow('open-settings'); } },
     { label: 'Open config file', click: () => shell.openPath(CONFIG_PATH) },
     { type: 'separator' },
     { label: 'Quit', click: quitApp },
