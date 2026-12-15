@@ -24,6 +24,11 @@
 //                                todo | question | other. Claude maps tool names,
 //                                Antigravity maps the ACP tool kind. The transcript
 //                                groups consecutive tools between two texts by kind.
+//                                A file edit may carry diffs:[{path, oldText, newText,
+//                                snippet}] on the tool event (Claude: from the tool
+//                                input) or on its tool_result (Antigravity: ACP diff
+//                                content, only sent when the call completes). oldText
+//                                null = new file; snippet = fragment, not whole file.
 //   permission {requestId, title, detail, options:[{id,label,kind,primary}]}
 //   mode {mode} / model_resolved {resolved} / commands {commands} / term_only {names}
 //   info {model, cwd} / title {title} / notice {text, error}

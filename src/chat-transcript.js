@@ -216,7 +216,18 @@
       const card = { root: line, body, extra, children, group, kind: ev.kind || 'other', state: 'running' };
       group.tools.push(card);
       this.toolCards.set(ev.id, card);
+      this.showDiffs(card, ev.diffs);
       this.updateGroup(group);
+    }
+
+    // Edits are shown open: the diff is what the user wants to see.
+    showDiffs(card, diffs) {
+      if (!diffs || !diffs.length || card.diffShown) return;
+      card.diffShown = true;
+      card.root.classList.add('has-diff');
+      card.extra.appendChild(window.ChatDiff.render(diffs, (t) => window.api.copy(t)));
+      card.root.open = true;
+      card.group.root.open = true;
     }
 
     toolResult(ev) {
@@ -225,6 +236,7 @@
       card.state = ev.error ? 'failed' : 'done';
       card.root.classList.remove('running');
       card.root.classList.add(card.state);
+      this.showDiffs(card, ev.diffs);
       if (ev.output) card.body.appendChild(this.outputBlock(ev.output));
       this.updateGroup(card.group);
     }

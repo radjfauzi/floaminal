@@ -24,13 +24,21 @@ function textOf(content) {
   if (Array.isArray(content)) return content.map(textOf).filter(Boolean).join('\n');
   if (content.type === 'text') return content.text || '';
   if (content.type === 'content') return textOf(content.content);
-  if (content.type === 'diff') return `${content.path || ''}\n${content.newText || ''}`.trim();
+  if (content.type === 'diff') return '';
   return '';
 }
 
 // ACP ToolKind -> generic tool kind (see src/agents/index.js).
 const TOOL_KINDS = { read: 'read', search: 'search', edit: 'edit', delete: 'edit', move: 'edit', execute: 'exec', fetch: 'web' };
 const toolKind = (u) => TOOL_KINDS[u.kind] || 'other';
+
+// ACP `diff` content items. agy sends whole-file texts, oldText absent for a new file.
+function diffsOf(content) {
+  const items = Array.isArray(content) ? content : content ? [content] : [];
+  const diffs = items.filter((c) => c && c.type === 'diff' && c.path)
+    .map((c) => ({ path: c.path, oldText: c.oldText == null ? null : c.oldText, newText: c.newText || '' }));
+  return diffs.length ? diffs : null;
+}
 
 function toolSummary(u) {
   const a = u.rawInput || u.args || {};
@@ -278,8 +286,10 @@ class AntigravityChat {
   }
 
   toolDone(u) {
-    const output = textOf(u.content) || (typeof u.rawOutput === 'string' ? u.rawOutput : u.rawOutput ? JSON.stringify(u.rawOutput, null, 2) : '');
-    this.out({ type: 'tool_result', id: u.toolCallId, error: u.status === 'failed', output });
+    const diffs = diffsOf(u.content);
+    // An edit's rawOutput is an empty object; the diff is its result.
+    const output = textOf(u.content) || (diffs ? '' : typeof u.rawOutput === 'string' ? u.rawOutput : u.rawOutput ? JSON.stringify(u.rawOutput, null, 2) : '');
+    this.out({ type: 'tool_result', id: u.toolCallId, error: u.status === 'failed', output, ...(diffs ? { diffs } : {}) });
   }
 
   permission(msg) {
