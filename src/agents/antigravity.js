@@ -118,16 +118,21 @@ class AntigravityChat {
     });
     const caps = (init && init.agentCapabilities) || {};
 
-    // The terminal view may have moved on to another conversation.
+    // The terminal view may have moved on to another conversation (agy ignores `cwd`
+    // in session/list, so filter to this folder here too).
     if (this.opts.detectSince && caps.sessionCapabilities && caps.sessionCapabilities.list) {
       try {
         const found = await this.request('session/list', { cwd });
         const since = this.opts.detectSince;
+        const want = normDir(cwd);
         const recent = (found.sessions || [])
+          .filter((s) => !s.cwd || normDir(s.cwd) === want)
           .map((s) => ({ id: s.sessionId, t: Date.parse(s.updatedAt || s.lastUpdated || s.updated_at || 0) || 0 }))
           .filter((s) => s.t >= since)
           .sort((a, b) => b.t - a.t);
-        if (recent.length && !recent.some((s) => s.id === this.sessionId)) this.sessionId = recent[0].id;
+        const held = new Set(this.opts.ignoreSessions || []);
+        const next = recent.find((s) => !held.has(s.id));
+        if (next && !recent.some((s) => s.id === this.sessionId)) this.sessionId = next.id;
       } catch { /* keep the tab's own id */ }
     }
 
@@ -228,7 +233,11 @@ class AntigravityChat {
       else p.resolve(msg.result || {});
       return;
     }
-    if (msg.method === 'session/update') { this.update(msg.params.update || {}); return; }
+    if (msg.method === 'session/update') {
+      if (this.sessionId && msg.params && msg.params.sessionId && msg.params.sessionId !== this.sessionId) return;
+      this.update((msg.params && msg.params.update) || {});
+      return;
+    }
     if (msg.method === 'session/request_permission') { this.permission(msg); return; }
     // We offer no fs/terminal capabilities; refuse anything else politely.
     if (msg.id != null) this.write({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not supported' } });
@@ -392,6 +401,18 @@ class AntigravityChat {
 
   setModel(value) { return this.setConfig((this.option('model') || { id: 'model' }).id, value); }
   setEffort(level) { return this.setConfig((this.option('thought_level') || { id: 'thought_level' }).id, level); }
+  // session/fork copies the whole conversation into a new session id (probed with
+  // agy 1.5.x); the ACP request has no way to cut it at an earlier response.
+  // The source process closes the copy again so only the new tab's process holds it.
+  async fork() {
+    await this.ready;
+    if (!this.sessionId) throw new Error('Start a conversation first.');
+    const r = await this.request('session/fork', { sessionId: this.sessionId, cwd: this.opts.cwd, mcpServers: [] });
+    if (!r || !r.sessionId) throw new Error('Antigravity did not return a new conversation.');
+    await this.request('session/close', { sessionId: r.sessionId }).catch(() => {});
+    return { sessionId: r.sessionId };
+  }
+
   setMode(mode) { return this.request('session/set_mode', { sessionId: this.sessionId, modeId: mode }); }
 
   stop() {
@@ -482,6 +503,11 @@ function terminalArgs({ sessionId, mode }) {
 }
 
 module.exports = {
+  forkAt: 'last',
+  fork: ({ chat }) => {
+    if (!chat) throw new Error('Open the chat first.');
+    return chat.fork();
+  },
   id: 'antigravity',
   label: 'Antigravity',
   shortLabel: 'agy',

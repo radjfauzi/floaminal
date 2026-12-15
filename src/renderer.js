@@ -24,11 +24,17 @@
   function mount(entry) {
     const { tab } = entry;
     if (viewKind(tab) === 'chat') {
-      entry.view = new ChatView(tab, viewsEl, { cfg, command: tab.agent === 'antigravity' ? 'agy acp' : 'claude' });
+      entry.view = new ChatView(tab, viewsEl, { cfg, command: tab.agent === 'antigravity' ? 'agy acp' : 'claude', onFork: openForked });
       entry.view.start();
     } else {
       entry.view = new TermView(tab, viewsEl, { cfg });
     }
+  }
+
+  // A fork arrives as a ready tab from main; show it like a newly opened one.
+  function openForked(tab) {
+    if (!entries.has(tab.id)) addEntry(tab);
+    activate(tab.id);
   }
 
   function unmount(entry) {

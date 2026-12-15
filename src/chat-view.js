@@ -25,7 +25,7 @@
 
   class ChatView {
     // tab: { id, agent, fullLabel }, parent: element, cfg: { cwd }, command: CLI name
-    constructor(tab, parent, { cfg, command }) {
+    constructor(tab, parent, { cfg, command, onFork }) {
       this.tab = tab;
       const frag = document.getElementById('chat-template').content.cloneNode(true);
       this.el = frag.querySelector('.chat');
@@ -43,7 +43,11 @@
       this.transcript = new ChatTranscript(ref, {
         tabId: tab.id,
         answered: () => this.composer.focus(),
+        fork: (info) => this.fork(info),
       });
+      // Antigravity can only fork the whole conversation: the action stays on the latest response.
+      this.el.dataset.forkAt = tab.forkAt || '';
+      this.onFork = onFork;
       this.todos = new ChatTodos(this.el.querySelector('[data-slot="todo"]'));
       this.nav = new ChatNav(this.el, ref.messages, this.transcript);
       this.composer = new ChatComposer(ref, {
@@ -83,6 +87,7 @@
 
     setBusy(on) {
       this.busy = on;
+      this.el.classList.toggle('busy', on);
       this.transcript.setWorking(on);
       this.todos.setBusy(on);
       this.composer.setBusy(on);
@@ -162,7 +167,7 @@
     submit(text, { steer = false } = {}) {
       const allow = this.transcript.pendingPrimary();
       if (!text && allow) { allow.click(); return; }
-      if (!text) return;
+      if (!text || this.forking) return;
       if (!this.busy) { this.send(text); return; }
       if (steer && this.canSteer() && !this.stopping) { this.send(text, { steer: true }); return; }
       this.queue.add(text);
@@ -170,7 +175,7 @@
     }
 
     send(text, { steer = false, fromQueue = false } = {}) {
-      if (!text || (this.busy && !steer)) return;
+      if (!text || this.forking || (this.busy && !steer)) return;
       if (!fromQueue) this.queue.released();
       this.transcript.addUser(text);
       this.transcript.scrollToBottom();
@@ -187,6 +192,20 @@
       this.transcript.closePermissions();
       this.transcript.setWorkingText('Stopping…');
       window.api.chatInterrupt(this.tab.id);
+    }
+
+    async fork(info) {
+      if (this.busy || this.forking) return;
+      this.forking = true;
+      try {
+        const r = await window.api.forkTab(this.tab.id, info);
+        if (r.error) this.transcript.addNote(`Could not fork: ${r.error}`, 'error');
+        else if (this.onFork) this.onFork(r.tab);
+      } catch (err) {
+        this.transcript.addNote(`Could not fork: ${err.message}`, 'error');
+      } finally {
+        this.forking = false;
+      }
     }
 
     newChat() {

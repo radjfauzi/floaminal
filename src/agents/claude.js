@@ -233,7 +233,15 @@ function linesToEvents(lines, parent, counter) {
     } else if (j.type === 'assistant' && Array.isArray(c)) {
       if (!parent && j.message.usage && j.message.model !== '<synthetic>') usage = { used: usedTokens(j.message.usage), model: j.message.model };
       c.forEach((b) => {
-        if (b.type === 'text' && b.text) events.push(tagged({ type: 'text', key: `h${counter.n++}`, text: b.text }, parent));
+        if (b.type === 'text' && b.text) {
+          events.push(tagged({
+            type: 'text',
+            key: `h${counter.n++}`,
+            text: b.text,
+            ...(parent ? {} : { uuid: j.uuid }),
+            ...(j.message.model === '<synthetic>' ? { plain: true } : {}),
+          }, parent));
+        }
         else if (b.type === 'thinking' && b.thinking) events.push(tagged({ type: 'reasoning', key: `h${counter.n++}`, text: b.thinking }, parent));
         else if (b.type === 'tool_use') {
           events.push(toolEvent(b, parent));
@@ -331,10 +339,20 @@ function subagentEvents(file) {
   return byTool;
 }
 
+function lineUuid(line) {
+  try { return JSON.parse(line).uuid; } catch { return null; }
+}
+
 // Conversation history as chat events, so a resumed session shows what came before.
-function readHistory(file) {
+// `untilUuid` stops after the transcript line with that uuid (a pending fork shows
+// the source conversation up to the fork point).
+function readHistory(file, untilUuid) {
   let lines;
   try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return { events: [], usage: null, todos: new TodoTracker() }; }
+  if (untilUuid) {
+    const at = lines.findIndex((l) => l.includes(untilUuid) && lineUuid(l) === untilUuid);
+    if (at >= 0) lines = lines.slice(0, at + 1);
+  }
   const { events, usage, todos } = linesToEvents(lines, null, { n: 0 });
   const subs = subagentEvents(file);
   if (!subs.size) return { events, usage, todos };
@@ -457,6 +475,10 @@ class ClaudeChat {
     let sessionId = this.opts.sessionId || crypto.randomUUID();
     this.opts.sessionId = sessionId;
     const file = transcriptPath(cwd, sessionId);
+    // A fork whose first turn has not run yet has no transcript of its own: it
+    // reads the source's, cut at the fork point, until the CLI writes the copy.
+    const pending = !file && this.opts.fork;
+    const forkSource = pending ? transcriptPath(cwd, pending.from) : null;
 
     const shell = /\.(cmd|bat)$/i.test(command);
     const args = [
@@ -469,15 +491,15 @@ class ClaudeChat {
       '--permission-prompt-tool', 'stdio',
       // Without this the thinking blocks arrive empty (signature only).
       '--settings', shell ? `"${thinkingSettingsFile()}"` : thinkingSettingsFile(),
-      ...(file ? ['--resume', sessionId] : ['--session-id', sessionId]),
+      ...(file ? ['--resume', sessionId] : forkArgs(pending, sessionId) || ['--session-id', sessionId]),
     ];
     if (mode && mode !== 'default') args.push('--permission-mode', mode);
     if (model) args.push('--model', model);
     if (effort) args.push('--effort', effort);
 
     this.emit({ type: 'session', id: sessionId });
-    if (file) {
-      const history = readHistory(file);
+    if (file || forkSource) {
+      const history = readHistory(file || forkSource, file ? null : pending.at);
       if (history.events.length) this.emit({ type: 'history', events: history.events });
       this.todos = history.todos;
       const size = history.usage && contextWindows.get(history.usage.model);
@@ -797,9 +819,39 @@ class ClaudeChat {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Fork
+// ---------------------------------------------------------------------------
+// `claude --resume <src> --fork-session --resume-session-at <assistant uuid>
+// --session-id <new>` copies the conversation up to that message into a new
+// session (probed, see CLAUDE.md). The CLI only writes the copy when the fork
+// runs its first turn, so the tab carries { from, at } until the transcript exists.
+function forkArgs(fork, sessionId) {
+  if (!fork || !fork.from || !fork.at) return null;
+  return ['--resume', fork.from, '--fork-session', '--resume-session-at', fork.at, '--session-id', sessionId];
+}
+
+const normText = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+
+// Fork point for the index-th assistant text of the chat (the renderer counts
+// the same blocks: one per text block, in order). The transcript is the source
+// of truth, so the text is checked and a drifted index is corrected by content.
+function fork({ cwd, sessionId, fork: pending, index, text }) {
+  const own = transcriptPath(cwd, sessionId);
+  const sourceId = own ? sessionId : (pending && pending.from);
+  const file = own || (pending && transcriptPath(cwd, pending.from));
+  if (!file || !sourceId) throw new Error('This conversation has no saved history yet.');
+  const texts = readHistory(file, own ? null : pending.at).events.filter((e) => e.type === 'text' && !e.parent);
+  const want = normText(text);
+  let hit = texts[index] && !texts[index].plain && normText(texts[index].text) === want ? texts[index] : null;
+  if (!hit) hit = [...texts].reverse().find((e) => !e.plain && e.uuid && normText(e.text) === want) || null;
+  if (!hit || !hit.uuid) throw new Error('Could not find that response in the saved conversation.');
+  return { sessionId: crypto.randomUUID(), fork: { from: sourceId, at: hit.uuid } };
+}
+
 // Interactive CLI command for the terminal view, continuing the same session.
-function terminalArgs({ cwd, sessionId, model, effort, mode }) {
-  const args = transcriptPath(cwd, sessionId) ? ['--resume', sessionId] : ['--session-id', sessionId];
+function terminalArgs({ cwd, sessionId, model, effort, mode, fork: forkSpec }) {
+  const args = transcriptPath(cwd, sessionId) ? ['--resume', sessionId] : forkArgs(forkSpec, sessionId) || ['--session-id', sessionId];
   if (mode && mode !== 'default') args.push('--permission-mode', mode);
   if (model) args.push('--model', model);
   if (effort) args.push('--effort', effort);
@@ -814,6 +866,8 @@ module.exports = {
   defaultCommand: 'claude',
   newSessionId: () => crypto.randomUUID(),
   Chat: ClaudeChat,
+  forkAt: 'any',
+  fork,
   terminalArgs,
   detectSession,
   listSessions,
