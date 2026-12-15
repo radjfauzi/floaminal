@@ -8,6 +8,8 @@
   const $ = (id) => document.getElementById(id);
   const cfg = await window.api.getConfig();
   TermView.setMonochrome(cfg.monochrome);
+  Accent.apply(await window.api.getAccent());
+  window.api.onAccent((hex) => Accent.apply(hex));
   ChatView.initFont(cfg);
 
   const init = await window.api.tabsInit();
@@ -366,10 +368,15 @@
   $('view-chat').onclick = () => { const e = active(); if (e) setView(e.tab.id, 'chat'); };
   $('view-term').onclick = () => { const e = active(); if (e) setView(e.tab.id, 'terminal'); };
 
+  // Title-bar capture state: eye-off = hidden from share (OK), eye = VISIBLE (warning colour).
+  const svg = (body) => `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  const EYE = svg('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>');
+  const EYE_OFF = svg('<path d="M2 12s3.6-7 10-7c2 0 3.8.7 5.3 1.7M22 12s-3.6 7-10 7c-2 0-3.8-.7-5.3-1.7M9.9 9.9a3 3 0 004.2 4.2M3 3l18 18"/>');
   window.api.onState((s) => {
     $('opacity').textContent = `${Math.round(s.opacity * 100)}%`;
     const cap = $('btn-capture');
-    cap.textContent = s.hideFromCapture ? '● hidden' : '○ VISIBLE';
+    cap.innerHTML = s.hideFromCapture ? EYE_OFF : EYE;
+    cap.setAttribute('aria-label', s.hideFromCapture ? 'Hidden from screen share' : 'Visible in screen share');
     cap.title = s.hideFromCapture
       ? 'Hidden from screen share (click to make visible)'
       : 'VISIBLE in screen share (click to hide)';

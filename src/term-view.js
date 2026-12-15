@@ -7,7 +7,7 @@
   let monochrome = false;
   const accentColors = (mono) => (mono
     ? { cursor: '#e8e6e3', selectionBackground: '#e8e6e355' }
-    : { cursor: '#d97757', selectionBackground: '#d9775766' });
+    : { cursor: Accent.current().tokens['--accent-text'], selectionBackground: Accent.current().tokens['--accent-text'] + '55' });
 
   class TermView {
     // tab: { id, kind }, parent: element, cfg: { fontFamily, fontSize, monochrome }
@@ -27,6 +27,7 @@
         theme: { background: '#1a1a1a', foreground: '#e8e6e3', ...accentColors(monochrome) },
       });
       this.term = term;
+      TermView.instances.add(this);
       this.fit = new FitAddon.FitAddon();
       term.loadAddon(this.fit);
       term.loadAddon(new WebLinksAddon.WebLinksAddon((_e, url) => window.api.openExternal(url)));
@@ -83,6 +84,7 @@
     focus() { this.refit(); this.term.focus(); }
 
     dispose() {
+      TermView.instances.delete(this);
       this.resizeObserver.disconnect();
       this.term.dispose();
       this.el.remove();
@@ -135,5 +137,8 @@
 
   TermView.setMonochrome = (on) => { monochrome = !!on; };
 
+  TermView.instances = new Set();
+  // Live terminals follow an accent change.
+  Accent.onChange(() => TermView.instances.forEach((v) => v.applyTheme()));
   window.TermView = TermView;
 })();

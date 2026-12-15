@@ -2,7 +2,7 @@
 
 const {
   app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu,
-  nativeImage, clipboard, shell, screen, dialog,
+  nativeImage, clipboard, shell, screen, dialog, systemPreferences,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -336,6 +336,17 @@ ipcMain.handle('picker:choose-folder', async (_e, current) => {
   const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 });
+// Windows accent colour (RRGGBBAA from Electron); anything unusable falls back
+// to the Windows 11 default blue. The renderer derives its tokens (src/accent.js).
+function accentHex() {
+  try {
+    const v = systemPreferences.getAccentColor();
+    if (/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v)) return '#' + v.slice(0, 6).toUpperCase();
+  } catch { /* not available on this system */ }
+  return '#0078D4';
+}
+ipcMain.handle('accent:get', () => accentHex());
+systemPreferences.on('accent-color-changed', () => sendToWindow('accent', accentHex()));
 ipcMain.on('open-config', () => shell.openPath(CONFIG_PATH));
 ipcMain.on('win:opacity', (_e, delta) => setOpacity(config.opacity + delta));
 ipcMain.on('win:toggle-capture', () => toggleCapture());

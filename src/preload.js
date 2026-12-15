@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('api', {
   pickerRefresh: () => ipcRenderer.invoke('picker:refresh'),
   historyList: (agent, folder) => ipcRenderer.invoke('history:list', { agent, folder }),
   chooseFolder: (current) => ipcRenderer.invoke('picker:choose-folder', current),
+  getAccent: () => ipcRenderer.invoke('accent:get'), // '#RRGGBB'
+  onAccent: (fn) => on('accent', fn),
   openConfig: () => ipcRenderer.send('open-config'),
   onOpenPicker: (fn) => on('open-picker', fn),
   onOpenPickerIn: (fn) => on('open-picker-in', fn), // folder from Explorer / argv

@@ -3,7 +3,10 @@
   --bar: #262624;
   --fg: #e8e6e3;
   --muted: #a09d96;
-  --accent: #d97757;
+  /* Accent tokens: defaults are the derivation of Windows blue #0078D4; src/accent.js
+     overwrites them at startup and when the Windows accent changes. */
+  --accent: #0078d4;
+  --accent-text: #61abe4;
   --ok: #7fb069;
   --warn: #e0a84f;
 
@@ -12,14 +15,14 @@
   --font-ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', Consolas, monospace;
   --chat-font: 13px;
-  --on-accent: #1a1a1a;
+  --on-accent: #ffffff;
   --on-danger: #ffffff;
   --fg-soft: #c9c6c0;
   --placeholder: #8f8c85;
-  --link: #e9a283;
-  --accent-hover: #e3876a;
-  --accent-focus: #f0c3ae;
-  --accent-soft: #f0b49b;
+  --link: #61abe4;
+  --accent-hover: #0067b6;
+  --accent-focus: #248bda;
+  --accent-soft: #88c0eb;
   --danger: #c4433a;
   --danger-text: #e07b70;
   --danger-dot: #d0574d;
@@ -37,7 +40,7 @@
   --surface-chip: #2a2927;
   --surface-tool: #1e1e1c;
   --surface-detail: #161514;
-  --surface-permission: #241f1b;
+  --surface-permission: #1f2b32;
   --surface-button: #33312d;
   --surface-stop: #4a4843;
   --surface-tabbar: #1f1f1e;
@@ -54,8 +57,8 @@
   --border-strong: #44423e;
   --border-user: #383632;
   --border-control: #4a4843;
-  --border-permission: #5c4033;
-  --border-focus: #6b5a50;
+  --border-permission: #235275;
+  --border-focus: #3a6b8e;
 }
 
 * { box-sizing: border-box; }
@@ -91,7 +94,7 @@ body {
 }
 
 #titlebar > * { white-space: nowrap; flex-shrink: 0; }
-.title { color: var(--accent); font-weight: 600; margin-right: 4px; }
+.title { color: var(--accent-text); font-weight: 600; margin-right: 4px; }
 .spacer { flex: 1 1 0; min-width: 0; }
 .muted { color: var(--muted); min-width: 32px; text-align: center; }
 
@@ -106,7 +109,6 @@ body {
   .title, #opacity, #btn-op-down, #btn-op-up { display: none; }
   #titlebar { gap: 2px; padding: 0 3px 0 6px; }
   #titlebar button { min-width: 22px; padding: 0 3px; }
-  #titlebar button.badge { padding: 0 6px; }
   #titlebar .seg { margin-right: 2px; }
 }
 
@@ -126,14 +128,8 @@ body {
 #titlebar button.danger:hover { background: #c4433a; color: #fff; }
 #titlebar button.off { opacity: 0.4; }
 
-#titlebar button.badge {
-  font-size: 11px;
-  padding: 0 8px;
-  border: 1px solid currentColor;
-  border-radius: 9px !important;
-  height: 18px;
-  line-height: 16px;
-}
+#titlebar button.badge { display: inline-flex; align-items: center; justify-content: center; }
+#titlebar button.badge svg { display: block; }
 #titlebar button.badge.on { color: var(--ok); }
 #titlebar button.badge.off-state { color: var(--warn); opacity: 1; }
 
@@ -204,7 +200,7 @@ body {
   overflow: auto;
 }
 .help-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-.help-head strong { color: var(--accent); font-size: 13px; }
+.help-head strong { color: var(--accent-text); font-size: 13px; }
 .help-head button {
   background: transparent; border: none; color: var(--fg);
   cursor: pointer; border-radius: 4px; padding: 2px 6px;
@@ -261,7 +257,7 @@ kbd {
   text-align: center;
   user-select: none;
 }
-.chat-empty .empty-mark { color: var(--accent); font-size: 28px; line-height: 1; margin-bottom: 4px; }
+.chat-empty .empty-mark { color: var(--accent-text); font-size: 28px; line-height: 1; margin-bottom: 4px; }
 .chat-empty .muted-text { font-size: 11px; word-break: break-all; }
 
 .msg { margin: 0 0 14px; }
@@ -646,7 +642,7 @@ kbd {
 }
 .q-option:hover { background: var(--hover-control); }
 .q-option:focus-visible, .q-other:focus-visible, .q-actions button:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 1px; }
-.q-option.selected { border-color: var(--accent); background: var(--hover-control); }
+.q-option.selected { border-color: var(--accent-text); background: var(--hover-control); }
 .q-mark {
   flex: 0 0 auto;
   width: 12px;
@@ -656,7 +652,7 @@ kbd {
   border-radius: 50%;
 }
 .q-option[role='checkbox'] .q-mark { border-radius: 3px; }
-.q-option.selected .q-mark { border-color: var(--accent); background: var(--accent); }
+.q-option.selected .q-mark { border-color: var(--accent-text); background: var(--accent); }
 .q-body { display: flex; flex-direction: column; min-width: 0; }
 .q-label { font-weight: 600; }
 .q-badge {
@@ -794,7 +790,7 @@ kbd {
 }
 .todo-text { min-width: 0; overflow-wrap: anywhere; }
 .todo-in_progress { color: var(--fg); }
-.todo-in_progress .todo-mark { border-color: var(--accent); background: radial-gradient(var(--accent) 38%, transparent 42%); animation: pulse 1.1s ease-in-out infinite; }
+.todo-in_progress .todo-mark { border-color: var(--accent-text); background: radial-gradient(var(--accent-text) 38%, transparent 42%); animation: pulse 1.1s ease-in-out infinite; }
 .todo-completed { color: var(--muted); }
 .todo-completed .todo-mark { background: var(--ok); border-color: var(--ok); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -950,7 +946,7 @@ kbd {
 .chat.dropping::after {
   content: 'Drop files to attach'; position: absolute; inset: 6px; z-index: 5; pointer-events: none;
   display: flex; align-items: center; justify-content: center;
-  border: 2px dashed var(--accent); border-radius: 12px; background: rgba(26, 26, 26, .82); color: var(--fg);
+  border: 2px dashed var(--accent-text); border-radius: 12px; background: rgba(26, 26, 26, .82); color: var(--fg);
 }
 
 /* "/" and "@" menu */
@@ -1103,7 +1099,7 @@ kbd {
   gap: 4px;
   color: var(--fg);
 }
-#no-tabs .empty-mark { color: var(--accent); font-size: 28px; }
+#no-tabs .empty-mark { color: var(--accent-text); font-size: 28px; }
 
 .history-mark {
   display: flex;
@@ -1168,7 +1164,7 @@ kbd {
   color: var(--fg);
   font: inherit;
 }
-.pk-search:focus { outline: none; border-color: var(--accent); }
+.pk-search:focus { outline: none; border-color: var(--accent-text); }
 .pk-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 6px 4px; }
 .pk-head {
   padding: 6px 4px 3px;
@@ -1191,7 +1187,7 @@ kbd {
   font: 600 11px 'Cascadia Mono', Consolas, monospace;
   cursor: pointer;
 }
-.pk-profile:hover, .pk-profile.selected { background: var(--hover-menu); border-color: var(--accent); }
+.pk-profile:hover, .pk-profile.selected { background: var(--hover-menu); border-color: var(--accent-text); }
 .pk-caption { color: var(--muted); font-size: 11px; }
 .pk-row {
   display: flex;
@@ -1253,7 +1249,7 @@ kbd {
   width: 9px;
   height: 9px;
   border: 1.5px solid #5a5853;
-  border-top-color: var(--accent);
+  border-top-color: var(--accent-text);
   border-radius: 50%;
   animation: pk-spin .8s linear infinite;
 }

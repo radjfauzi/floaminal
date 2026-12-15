@@ -18,7 +18,7 @@
     <button id="btn-new-chat" title="New conversation (Ctrl+N)" aria-label="New conversation" hidden>
       <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-6M17.5 3.5a2.1 2.1 0 013 3L12 15l-4 1 1-4 8.5-8.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <button id="btn-capture" class="badge" title="Toggle hidden from screen share"></button>
+    <button id="btn-capture" class="badge" title="Toggle hidden from screen share" aria-label="Screen share state"></button>
     <span class="spacer"></span>
     <button id="btn-op-down" title="Less opaque (Ctrl+Shift+↓)">◐−</button>
     <span id="opacity" class="muted"></span>
@@ -113,7 +113,7 @@
         <tr><td><kbd>Right-click</kbd></td><td>Copy if selected, otherwise paste</td></tr>
         <tr><th colspan="2">Title bar</th></tr>
         <tr><td>Chat / Term</td><td>Switch view of the current conversation</td></tr>
-        <tr><td>● hidden from share</td><td>Toggle visibility in screen share</td></tr>
+        <tr><td>Eye icon (slashed = hidden)</td><td>Toggle visibility in screen share</td></tr>
         <tr><td>📌 / — / ✕</td><td>Always on top / hide / quit</td></tr>
       </table>
     </div>
@@ -135,6 +135,7 @@
   <script src="chat-todos.js"></script>
   <script src="chat-controls.js"></script>
   <script src="chat-view.js"></script>
+  <script src="accent.js"></script>
   <script src="term-view.js"></script>
   <script src="picker.js"></script>
   <script src="renderer.js"></script>

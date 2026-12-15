@@ -21,6 +21,14 @@ Windows 10 2004+/11 terminal that floats always-on-top and is excluded from scre
 - A `transparent: true` window with `setContentProtection(true)` is still excluded from GDI capture (checked 2026-11-19).
 - The PTY inherits the launcher's environment. Claude Code's PowerShell tool has `NO_COLOR=1`, so an app started from a Claude session looked monochrome while a normal launch did not. `shellEnv()` in `src/tabs.js` now sets or clears `NO_COLOR` / `FORCE_COLOR` explicitly based on `config.monochrome`.
 
+## Design tokens and accent colour (src/accent.js, src/styles.css `:root`)
+
+- The accent follows the Windows accent (2026-12-15, user decision; before: Claude orange `#d97757`). Main reads `systemPreferences.getAccentColor()` (RRGGBBAA), falls back to Windows blue `#0078D4` if unavailable/invalid, and serves it as `accent:get` (renderer asks at startup) and pushes `accent` on `systemPreferences` `accent-color-changed`. `Accent.apply('#RRGGBB')` (renderer global from `accent.js`) derives and sets the CSS variables; `:root` in styles.css holds the derivation of `#0078D4` as defaults. Call `Accent.apply(...)` over CDP to preview another colour.
+- Derivation (UI is dark, so like Windows dark theme: tints for text/strokes), WCAG 2.x contrast checked in code (`Accent.apply(...).checks`): `--accent` = fill for buttons/badges/dots/tab underline, lightened (mix toward white) only until >= 3:1 on `--bg`; `--on-accent` = white, else `#1a1a1a`, else black, first with >= 4.5:1 on the fill; `--accent-hover` = fill 14% toward white (toward black if the label is white), label stays >= 4.5:1; `--accent-text` (also `--link`) = accent lightened until >= 4.5:1 on bg, bar, user/input/chip/button/tabbar/hover surfaces and the permission card; `--accent-soft` = text 25% lighter; `--accent-focus` = >= 3:1 on the same surfaces; `--surface-permission` / `--border-permission` / `--border-focus` are accent-tinted (card text still >= 4.5:1; focus stroke >= 3:1 on bg). Use `--accent` for backgrounds, `--accent-text` for text and strokes.
+- xterm cursor/selection use `--accent-text` (live terminals update on change, `TermView.instances`). Agent logos and the app icon keep their own colours.
+- `--warn` (#e0a84f) stays the warning colour for dangerous states and the title-bar VISIBLE icon; it is NOT derived from the accent (a yellow accent such as `#FFD700` looks close to it; no `--warning` token was added).
+- Title-bar capture state is an icon, not text: eye-off (green, hidden from share) / eye (warning colour, VISIBLE); `aria-label` carries the state.
+
 ## Design decisions
 
 - **Terminal running the official `claude` CLI, not a custom chat app**: a subscription login may only be used by Claude Code itself. A custom chat UI would need an API key (pay-per-token).
